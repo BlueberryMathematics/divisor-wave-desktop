@@ -1,0 +1,181 @@
+@import "tailwindcss";
+@import "./theme/theme.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  /* A picked font pack (theme/fonts.ts) wins over the style's own faces. */
+  --font-sans: var(--font-pack-ui, var(--font-ui));
+  --font-mono: var(--font-pack-code, var(--font-code));
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply text-ink font-sans antialiased;
+    /* Glass paints a gradient here for its surfaces to frost over; other styles use the surface. */
+    background: var(--app-bg, var(--surface));
+    background-attachment: fixed;
+    /* Desktop apps shouldn't rubber-band or select chrome text on drag. */
+    overscroll-behavior: none;
+  }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+    /* No rubber-banding past the ends of any scroller, which reads as a web page, not an app. */
+    overscroll-behavior: none;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}
+
+/* Height of the macOS title bar band the page draws under; 0 everywhere else. */
+:root {
+  --titlebar-h: 0px;
+}
+[data-titlebar="overlay"] {
+  --titlebar-h: 2.25rem;
+}
+[data-titlebar="custom"] {
+  --titlebar-h: 2rem;
+}
+
+/* Stacking layers. Overlays use these instead of ad-hoc z-index numbers. */
+@utility z-sticky {
+  z-index: 10;
+}
+@utility z-popover {
+  z-index: 50;
+}
+@utility z-toast {
+  z-index: 60;
+}
+
+/* Shimmer (components/ui/shimmer.tsx): a band of light sliding across muted text. */
+@utility shimmer {
+  color: transparent;
+  background:
+    linear-gradient(
+      100deg,
+      var(--ink-muted) 35%,
+      color-mix(in oklch, var(--ink) 90%, var(--accent)) 50%,
+      var(--ink-muted) 65%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+
+/* Typing dots (components/agent/turn-status.tsx). Transform and opacity only. */
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Toast stack (components/ui/toast.tsx). Collapsed, older toasts peek out behind the newest one;
+ * hovering or focusing the viewport (data-expanded) fans them out. Base UI supplies the --toast-*
+ * variables and the starting/ending/swipe attributes.
+ */
+.toast {
+  --gap: 0.5rem;
+  --peek: 0.6rem;
+  --scale: calc(max(0, 1 - (var(--toast-index) * 0.06)));
+  --lift: calc((1 - var(--scale)) * var(--toast-frontmost-height, var(--toast-height)));
+  --expanded-y: calc(var(--toast-offset-y) * -1 - var(--toast-index) * var(--gap));
+
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--toast-frontmost-height, var(--toast-height));
+  z-index: calc(1000 - var(--toast-index));
+  transform-origin: bottom center;
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(calc(var(--toast-swipe-movement-y) - var(--toast-index) * var(--peek) - var(--lift)))
+    scale(var(--scale));
+  border: 1px solid var(--line);
+  border-radius: var(--r-surface);
+  background: var(--surface-raised);
+  -webkit-backdrop-filter: var(--material-filter);
+  backdrop-filter: var(--material-filter);
+  color: var(--ink);
+  box-shadow: var(--sh-popover);
+  user-select: none;
+  transition:
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s,
+    height 0.15s;
+
+  /* Bridges the gap between expanded toasts so moving the pointer down the stack keeps it open. */
+  &::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    height: calc(var(--gap) + 1px);
+  }
+
+  &[data-expanded] {
+    height: var(--toast-height);
+    transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--expanded-y));
+  }
+  &[data-starting-style] {
+    transform: translateY(150%);
+  }
+  &[data-limited],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+  &[data-ending-style]:not([data-limited]):not([data-swipe-direction]) {
+    transform: translateY(150%);
+  }
+  &[data-ending-style][data-swipe-direction="right"] {
+    transform: translateX(calc(var(--toast-swipe-movement-x) + 150%)) translateY(var(--expanded-y));
+  }
+  &[data-ending-style][data-swipe-direction="down"] {
+    transform: translateY(calc(var(--toast-swipe-movement-y) + 150%));
+  }
+}
+
+.toast-content {
+  overflow: hidden;
+  transition: opacity 0.25s;
+  &[data-behind]:not([data-expanded]) {
+    opacity: 0;
+  }
+}

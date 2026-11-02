@@ -1,0 +1,136 @@
+import { Link, Outlet } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { appConfig } from "@/app.config";
+import { AppIcon } from "@/components/app-icon";
+import { AppearanceButton } from "@/components/appearance-picker";
+import { BackendBadge } from "@/components/backend-badge";
+import {
+  Activity,
+  LayoutDashboard,
+  type LucideIcon,
+  NotebookPen,
+  PanelLeft,
+  PanelRight,
+  Settings,
+  Shapes,
+  Sparkles,
+} from "@/components/icons";
+import { GlobalShortcuts } from "@/components/shortcuts";
+import { IconButton } from "@/components/ui/icon-button";
+import { InspectorHost, useInspector } from "@/components/ui/inspector";
+import { PageHeader } from "@/components/ui/page-header";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarItem,
+  SidebarLabel,
+} from "@/components/ui/sidebar";
+import { WindowControls } from "@/components/window-controls";
+import { shortcutKeys } from "@/lib/shortcuts";
+import { useSettings } from "@/stores/settings";
+
+const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+  { to: "/", label: "Overview", icon: LayoutDashboard },
+  { to: "/notes", label: "Notes", icon: NotebookPen },
+  { to: "/jobs", label: "Jobs", icon: Activity },
+  { to: "/settings", label: "Settings", icon: Settings },
+  // Dev tools, left out of release builds (see routes/ui.tsx and routes/prototype.tsx).
+  ...(import.meta.env.DEV
+    ? [
+        { to: "/ui", label: "Components", icon: Shapes },
+        { to: "/prototype", label: "Prototype", icon: Sparkles },
+      ]
+    : []),
+];
+
+const ROUTES = NAV.map((n) => n.to);
+
+const chrome = typeof document !== "undefined" ? document.documentElement.dataset.titlebar : undefined;
+
+export function AppShell() {
+  const collapsed = useSettings((s) => s.sidebarCollapsed);
+  const toggleSidebar = useSettings((s) => s.toggleSidebar);
+  const inspectorOpen = useSettings((s) => s.inspectorOpen);
+  const toggleInspector = useSettings((s) => s.toggleInspector);
+  const hasInspector = useInspector((s) => s.count > 0);
+
+  return (
+    <div className="relative flex h-full">
+      {/* The title bar band: drag the window from anywhere along the top. */}
+      <div
+        data-tauri-drag-region
+        className="absolute inset-x-0 top-0 z-sticky flex h-(--titlebar-h) justify-end"
+      >
+        {hasInspector && (
+          <IconButton
+            size="sm"
+            className="my-auto mr-2"
+            label={inspectorOpen ? "Hide inspector" : "Show inspector"}
+            shortcut={shortcutKeys("toggle-inspector")}
+            icon={<PanelRight />}
+            onClick={toggleInspector}
+          />
+        )}
+        {chrome === "custom" && <WindowControls />}
+      </div>
+      <GlobalShortcuts routes={ROUTES} />
+      <Sidebar collapsed={collapsed}>
+        <SidebarHeader>
+          <AppIcon className="size-7 shrink-0" />
+          <SidebarLabel className="text-sm font-semibold">{appConfig.name}</SidebarLabel>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            {NAV.map(({ to, label, icon: Icon }) => (
+              <SidebarItem
+                key={to}
+                render={<Link to={to} activeOptions={{ exact: to === "/" }} />}
+                icon={<Icon />}
+                label={label}
+              />
+            ))}
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter>
+          <BackendBadge compact={collapsed} />
+          <AppearanceButton className={collapsed ? "size-8" : "ml-auto size-8"} />
+          <IconButton
+            className="size-8"
+            label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            shortcut={shortcutKeys("toggle-sidebar")}
+            icon={<PanelLeft />}
+            onClick={toggleSidebar}
+          />
+        </SidebarFooter>
+      </Sidebar>
+      <div className="flex min-w-0 flex-1 flex-col pt-(--titlebar-h)">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <Outlet />
+        </main>
+      </div>
+      <InspectorHost />
+    </div>
+  );
+}
+
+export function Page({
+  title,
+  description,
+  actions,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
+      <PageHeader title={title} description={description} actions={actions} />
+      {children}
+    </div>
+  );
+}

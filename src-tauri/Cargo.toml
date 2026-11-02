@@ -1,0 +1,45 @@
+[package]
+name = "stack-template"
+version = "0.1.0"
+description = "Tauri + React + Vite + FastAPI starter"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+# The _lib suffix avoids a name clash with the bin target on Windows (cargo#8519).
+name = "stack_template_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+tauri = { version = "2.12", features = ["image-png"] }
+tauri-plugin-log = "2"
+tauri-plugin-opener = "2.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false }
+getrandom = "0.4"
+log = "0.4"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2.5"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Repainting the Dock icon to match the color theme.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData"] }
