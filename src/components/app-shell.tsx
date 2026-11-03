@@ -6,6 +6,9 @@ import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
+  FileCode,
+  Gauge,
+  ImageIcon,
   LayoutDashboard,
   type LucideIcon,
   NotebookPen,
@@ -33,9 +36,12 @@ import { shortcutKeys } from "@/lib/shortcuts";
 import { useSettings } from "@/stores/settings";
 
 const NAV: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: "/", label: "Overview", icon: LayoutDashboard },
+  { to: "/", label: "Plot", icon: Activity },
+  { to: "/gallery", label: "Gallery", icon: ImageIcon },
+  { to: "/functions", label: "Functions", icon: FileCode },
+  { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/notes", label: "Notes", icon: NotebookPen },
-  { to: "/jobs", label: "Jobs", icon: Activity },
+  { to: "/jobs", label: "Jobs", icon: Gauge },
   { to: "/settings", label: "Settings", icon: Settings },
   // Dev tools, left out of release builds (see routes/ui.tsx and routes/prototype.tsx).
   ...(import.meta.env.DEV

@@ -10,8 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as FunctionsRouteImport } from './routes/functions'
+import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
+import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
@@ -19,6 +22,16 @@ import { Route as UiRouteImport } from './routes/ui'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FunctionsRoute = FunctionsRouteImport.update({
+  id: '/functions',
+  path: '/functions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GalleryRoute = GalleryRouteImport.update({
+  id: '/gallery',
+  path: '/gallery',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JobsRoute = JobsRouteImport.update({
@@ -29,6 +42,11 @@ const JobsRoute = JobsRouteImport.update({
 const NotesRoute = NotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OverviewRoute = OverviewRouteImport.update({
+  id: '/overview',
+  path: '/overview',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrototypeRoute = PrototypeRouteImport.update({
@@ -49,16 +67,22 @@ const UiRoute = UiRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/functions': typeof FunctionsRoute
+  '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/functions': typeof FunctionsRoute
+  '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
@@ -66,24 +90,58 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/functions': typeof FunctionsRoute
+  '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
+  '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  fullPaths:
+    | '/'
+    | '/functions'
+    | '/gallery'
+    | '/jobs'
+    | '/notes'
+    | '/overview'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
-  id: '__root__' | '/' | '/jobs' | '/notes' | '/prototype' | '/settings' | '/ui'
+  to:
+    | '/'
+    | '/functions'
+    | '/gallery'
+    | '/jobs'
+    | '/notes'
+    | '/overview'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
+  id:
+    | '__root__'
+    | '/'
+    | '/functions'
+    | '/gallery'
+    | '/jobs'
+    | '/notes'
+    | '/overview'
+    | '/prototype'
+    | '/settings'
+    | '/ui'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  FunctionsRoute: typeof FunctionsRoute
+  GalleryRoute: typeof GalleryRoute
   JobsRoute: typeof JobsRoute
   NotesRoute: typeof NotesRoute
+  OverviewRoute: typeof OverviewRoute
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
@@ -98,6 +156,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/functions': {
+      id: '/functions'
+      path: '/functions'
+      fullPath: '/functions'
+      preLoaderRoute: typeof FunctionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/gallery': {
+      id: '/gallery'
+      path: '/gallery'
+      fullPath: '/gallery'
+      preLoaderRoute: typeof GalleryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/jobs': {
       id: '/jobs'
       path: '/jobs'
@@ -110,6 +182,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/notes'
       preLoaderRoute: typeof NotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/overview': {
+      id: '/overview'
+      path: '/overview'
+      fullPath: '/overview'
+      preLoaderRoute: typeof OverviewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prototype': {
@@ -138,8 +217,11 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  FunctionsRoute: FunctionsRoute,
+  GalleryRoute: GalleryRoute,
   JobsRoute: JobsRoute,
   NotesRoute: NotesRoute,
+  OverviewRoute: OverviewRoute,
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,

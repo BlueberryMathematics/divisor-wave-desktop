@@ -1,64 +1,321 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { appConfig } from "@/app.config";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { Page } from "@/components/app-shell";
-import { BackendBadge } from "@/components/backend-badge";
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, useBackend } from "@/lib/backend";
-import { inDesktop } from "@/lib/platform";
-import { formatBytes } from "@/lib/utils";
+import { ImageIcon, Play, RotateCcw, Sparkle } from "@/components/icons";
+import { NumberField } from "@/components/number-field";
+import { Tex } from "@/components/tex";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Inspector, InspectorSection } from "@/components/ui/inspector";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { toast } from "@/components/ui/toast";
+import {
+  COLORMAPS,
+  type Colormap,
+  type FunctionInfo,
+  fitCoefficients,
+  gridPoints,
+  MAX_POINTS,
+  renderPlot,
+  useApi,
+  usePlotImage,
+} from "@/lib/divisor";
+import { usePlot } from "@/stores/plot";
 
-export const Route = createFileRoute("/")({ component: Overview });
+export const Route = createFileRoute("/")({ component: PlotPage });
 
-interface SystemInfo {
-  python: string;
-  platform: string;
-  machine: string;
-  cpu_count: number;
-  memory_total: number | null;
-  version: string;
-}
+function PlotPage() {
+  const { params, set, current, setCurrent, reset } = usePlot();
+  const { data: functions, ready } = useApi<FunctionInfo[]>("/api/functions");
+  const image = usePlotImage(current);
+  const [busy, setBusy] = useState(false);
+  const [fitting, setFitting] = useState(false);
+  const navigate = useNavigate();
 
-function Overview() {
-  const status = useBackend((s) => s.status);
-  const [info, setInfo] = useState<SystemInfo | null>(null);
+  const selected = functions?.find((f) => f.id === params.function);
+  const points = gridPoints(params);
+  const tooBig = points > MAX_POINTS;
+  const badRange = params.xmax <= params.xmin || params.ymax <= params.ymin;
 
-  useEffect(() => {
-    if (status.state !== "ready") return;
-    api<SystemInfo>("/api/system").then(setInfo, () => setInfo(null));
-  }, [status]);
+  const render = async () => {
+    setBusy(true);
+    try {
+      const plot = await renderPlot(params);
+      setCurrent(plot.id);
+    } catch (e) {
+      toast.error("Render failed", { description: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fit = async () => {
+    setFitting(true);
+    try {
+      const c = await fitCoefficients(params);
+      if (c.m === null || c.beta === null)
+        toast.warning("Couldn't fit coefficients", { description: c.note });
+      else {
+        set({ m: Number(c.m.toPrecision(4)), beta: Number(c.beta.toPrecision(4)) });
+        toast.success("Coefficients fitted", { description: c.note });
+      }
+    } catch (e) {
+      toast.error("Couldn't fit coefficients", { description: String(e) });
+    } finally {
+      setFitting(false);
+    }
+  };
 
   return (
-    <Page title="Overview">
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{appConfig.name}</CardTitle>
-            <CardDescription>{appConfig.tagline}</CardDescription>
-          </div>
-          <BackendBadge />
-        </CardHeader>
-        <CardBody className="text-sm text-ink-muted">
-          Running {inDesktop ? "inside the desktop shell" : "in a browser tab (web mode)"}.
-          {status.state === "failed" && <p className="mt-2 text-bad">{status.message}</p>}
-        </CardBody>
-      </Card>
+    <Page
+      title={selected?.name ?? "Plot"}
+      description={`${params.mode.toUpperCase()} · ${params.normalize ? "normalized" : "raw"} · ${Math.round(points).toLocaleString()} points`}
+      actions={
+        <Button onClick={render} disabled={!ready || busy || tooBig || badRange}>
+          {busy ? <Spinner size="sm" /> : <Play />} Render
+        </Button>
+      }
+    >
+      {selected && (selected.latex || selected.term) && (
+        <div className="rounded-surface border bg-surface-raised px-4 py-2 text-ink">
+          <Tex block>{selected.latex || selected.term}</Tex>
+        </div>
+      )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Python" value={info?.python} />
-        <Stat label="Platform" value={info && `${info.platform} ${info.machine}`} />
-        <Stat label="CPU cores" value={info?.cpu_count} />
-        <Stat label="Memory" value={info?.memory_total ? formatBytes(info.memory_total) : info && "n/a"} />
-      </div>
+      {tooBig && (
+        <Callout tone="warn" title="Grid too large">
+          {Math.round(points).toLocaleString()} points; the limit is {MAX_POINTS.toLocaleString()}. Raise the
+          resolution step or shrink the ranges.
+        </Callout>
+      )}
+
+      {image ? (
+        <img src={image} alt={selected?.name ?? "Plot"} className="w-full rounded-surface border bg-black" />
+      ) : (
+        <EmptyState
+          icon={busy ? <Spinner /> : <ImageIcon />}
+          title={busy ? "Rendering…" : "Nothing rendered yet"}
+          description={
+            busy ? "Large grids take a while." : "Pick a function and region on the right, then Render."
+          }
+          action={
+            <Button variant="secondary" onClick={() => navigate({ to: "/gallery" })}>
+              Open the gallery
+            </Button>
+          }
+        />
+      )}
+
+      <Inspector>
+        <InspectorSection title="Function">
+          <Select
+            items={functions?.map((f) => ({ value: f.id, label: `${f.id}. ${f.name}` })) ?? []}
+            value={params.function}
+            onValueChange={(v) => v && set({ function: String(v), m: null, beta: null })}
+          >
+            <SelectTrigger size="sm" className="w-full" />
+            <SelectContent>
+              <SelectGroup>
+                <SelectGroupLabel>Library</SelectGroupLabel>
+                {functions
+                  ?.filter((f) => !f.user)
+                  .map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      {f.id}. {f.name}
+                    </SelectItem>
+                  ))}
+              </SelectGroup>
+              {functions?.some((f) => f.user) && (
+                <SelectGroup>
+                  <SelectGroupLabel>Yours</SelectGroupLabel>
+                  {functions
+                    .filter((f) => f.user)
+                    .map((f) => (
+                      <SelectItem key={f.id} value={f.id}>
+                        {f.id}. {f.name}
+                      </SelectItem>
+                    ))}
+                </SelectGroup>
+              )}
+            </SelectContent>
+          </Select>
+          <Switch size="sm" checked={params.normalize} onCheckedChange={(normalize) => set({ normalize })}>
+            Normalize (divide by Γ)
+          </Switch>
+        </InspectorSection>
+
+        <InspectorSection title="View">
+          <SegmentedControl
+            size="sm"
+            aria-label="Plot mode"
+            value={params.mode}
+            onValueChange={(mode) => set({ mode })}
+            options={[
+              { value: "3d", label: "3D surface" },
+              { value: "2d", label: "2D heatmap" },
+            ]}
+          />
+          <Field>
+            <FieldLabel>Colormap</FieldLabel>
+            <Select
+              items={COLORMAPS.map((c) => ({ value: c, label: c }))}
+              value={params.colormap}
+              onValueChange={(v) => v && set({ colormap: v as Colormap })}
+            >
+              <SelectTrigger size="sm" className="w-full" />
+              <SelectContent>
+                {COLORMAPS.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {params.mode === "3d" && (
+            <>
+              <SliderRow
+                label="Elevation"
+                value={params.elev}
+                min={-90}
+                max={90}
+                onChange={(elev) => set({ elev })}
+              />
+              <SliderRow
+                label="Azimuth"
+                value={params.azim}
+                min={-180}
+                max={180}
+                onChange={(azim) => set({ azim })}
+              />
+            </>
+          )}
+        </InspectorSection>
+
+        <InspectorSection title="Region">
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField
+              label="Re min"
+              value={params.xmin}
+              onChange={(v) => v !== null && set({ xmin: v })}
+            />
+            <NumberField
+              label="Re max"
+              value={params.xmax}
+              onChange={(v) => v !== null && set({ xmax: v })}
+            />
+            <NumberField
+              label="Im min"
+              value={params.ymin}
+              onChange={(v) => v !== null && set({ ymin: v })}
+            />
+            <NumberField
+              label="Im max"
+              value={params.ymax}
+              onChange={(v) => v !== null && set({ ymax: v })}
+            />
+          </div>
+          <NumberField
+            label="Resolution step"
+            value={params.resolution}
+            step={0.01}
+            onChange={(v) => v !== null && v > 0 && set({ resolution: v })}
+          />
+        </InspectorSection>
+
+        <InspectorSection title="Coefficients">
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField label="m" placeholder="default" value={params.m} onChange={(m) => set({ m })} />
+            <NumberField
+              label="β"
+              placeholder="default"
+              value={params.beta}
+              onChange={(beta) => set({ beta })}
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={fit}
+              disabled={!ready || fitting || selected?.user}
+            >
+              {fitting ? <Spinner size="sm" /> : <Sparkle />} Fit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => set({ m: null, beta: null })}>
+              Use defaults
+            </Button>
+          </div>
+        </InspectorSection>
+
+        <InspectorSection title="Shaping">
+          <Switch
+            size="sm"
+            checked={params.col_normalize}
+            onCheckedChange={(col_normalize) => set({ col_normalize })}
+          >
+            Normalize each column
+          </Switch>
+          <SliderRow
+            label="Power stretch"
+            value={params.power_stretch}
+            min={0.05}
+            max={1}
+            step={0.05}
+            onChange={(power_stretch) => set({ power_stretch })}
+          />
+        </InspectorSection>
+
+        <Button size="sm" variant="ghost" className="self-start" onClick={reset}>
+          <RotateCcw /> Reset settings
+        </Button>
+      </Inspector>
     </Page>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string | number | null | undefined }) {
+function SliderRow({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
   return (
-    <Card className="p-4">
-      <div className="text-xs text-ink-muted">{label}</div>
-      <div className="mt-1 truncate font-mono text-lg">{value ?? "–"}</div>
-    </Card>
+    <div className="flex flex-col gap-1">
+      <div className="flex justify-between text-sm">
+        <span>{label}</span>
+        <span className="text-ink-muted tabular-nums">{value}</span>
+      </div>
+      <Slider
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        thumbLabels={[label]}
+        onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
+      />
+    </div>
   );
 }
