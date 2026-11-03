@@ -1,13 +1,13 @@
 [package]
-name = "stack-template"
+name = "divisor-wave"
 version = "0.1.0"
-description = "Tauri + React + Vite + FastAPI starter"
+description = "Divisor Wave"
 edition = "2024"
 rust-version = "1.90"
 
 [lib]
 # The _lib suffix avoids a name clash with the bin target on Windows (cargo#8519).
-name = "stack_template_lib"
+name = "divisor_wave_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

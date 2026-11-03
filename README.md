@@ -1,4 +1,4 @@
-# Stack Template
+# Divisor Wave
 
 A starting point for desktop apps built from a Rust shell, a React UI and an optional Python backend.
 Click **Use this template** on GitHub, run one command to rename it, and start building.

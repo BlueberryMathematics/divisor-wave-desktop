@@ -1,5 +1,5 @@
 {
-  "name": "stack-template",
+  "name": "divisor-wave",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -17,7 +17,6 @@
     "format": "biome format --write .",
     "check": "npm run typecheck && npm run lint && npm test",
     "icons": "node scripts/gen-icon-sets.mjs",
-    "init-project": "node scripts/init-project.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

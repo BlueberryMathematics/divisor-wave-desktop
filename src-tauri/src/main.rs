@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    stack_template_lib::run()
+    divisor_wave_lib::run()
 }

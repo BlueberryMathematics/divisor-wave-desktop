@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Stack Template",
+  "productName": "Divisor Wave",
   "version": "0.1.0",
-  "identifier": "com.example.stacktemplate",
+  "identifier": "com.blueberrymathematics.divisorwave",
   "build": {
     "beforeDevCommand": "npm run dev:web",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Stack Template",
+        "title": "Divisor Wave",
         "width": 1200,
         "height": 800,
         "minWidth": 720,
