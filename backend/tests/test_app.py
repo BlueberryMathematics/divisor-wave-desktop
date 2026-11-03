@@ -11,8 +11,8 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture
-def client():
-    with TestClient(create_app(Settings(token=TOKEN))) as c:
+def client(tmp_path):
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=tmp_path))) as c:
         yield c
 
 

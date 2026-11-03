@@ -228,6 +228,7 @@ pub async fn start(app: AppHandle) {
         // Passed by env, not argv, so it doesn't show up in process listings.
         .env("APP_TOKEN", &token)
         .env("PYTHONUNBUFFERED", "1")
+        .envs(app.path().app_data_dir().ok().map(|dir| ("APP_DATA_DIR", dir)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -88,7 +88,7 @@ def fake_project(tmp_path, monkeypatch):
 
 
 def test_run_end_to_end_with_a_fake_claude(fake_project):
-    with TestClient(create_app(Settings(token=TOKEN))) as client:
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=fake_project / "data"))) as client:
         assert client.get("/api/prototypes/status", headers=AUTH).json()["available"] is True
         run = client.post("/api/prototypes/runs", headers=AUTH, json={"idea": "fake screen"}).json()
         assert run["slug"] == "fake-screen"
@@ -101,7 +101,7 @@ def test_run_end_to_end_with_a_fake_claude(fake_project):
 
 def test_unavailable_without_a_source_tree(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_PROJECT_ROOT", str(tmp_path))
-    with TestClient(create_app(Settings(token=TOKEN))) as client:
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=tmp_path / "data"))) as client:
         st = client.get("/api/prototypes/status", headers=AUTH).json()
         assert st["available"] is False and "dev" in st["reason"]
         assert client.post("/api/prototypes/runs", headers=AUTH, json={"idea": "anything"}).status_code == 409

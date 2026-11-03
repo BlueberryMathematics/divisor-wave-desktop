@@ -7,6 +7,7 @@ from fastapi.responses import StreamingResponse
 
 from . import __version__
 from .auth import require_token
+from .divisor_api import divisor_router
 from .jobs import Job, JobManager, JobRequest
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
@@ -102,5 +103,6 @@ def create_app(settings: Settings) -> FastAPI:
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
+    api.include_router(divisor_router(settings))
     app.include_router(api)
     return app

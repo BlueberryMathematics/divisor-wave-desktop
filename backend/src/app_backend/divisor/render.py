@@ -1,0 +1,189 @@
+"""Renders a function's surface over a region of the complex plane to PNG."""
+
+import io
+from typing import Literal
+
+import matplotlib.pyplot as plt
+import numpy as np
+from mpl_toolkits.axes_grid1 import make_axes_locatable
+from pydantic import BaseModel, Field, model_validator
+
+from .compute import compute_grid
+from .special_functions import Special_Functions
+
+FUNCTION_NAMES: dict[str, str] = {
+    "1": "Product of Sin",
+    "2": "Product of Product Rep. for Sin",
+    "3": "Product of Product Rep. for Sin (Complex)",
+    "4": "Complex Playground Demo",
+    "5": "Riesz Product — Cos",
+    "6": "Riesz Product — Sin",
+    "7": "Riesz Product — Tan",
+    "8": "Viète Product — Cos",
+    "9": "Viète Product — Sin",
+    "10": "Viète Product — Tan",
+    "11": "Cos of Product of Sin",
+    "12": "Sin of Product of Sin",
+    "13": "Cos of Product Rep. of Sin",
+    "14": "Sin of Product Rep. of Sin",
+    "15": "Binary Prime Indicator H",
+    "16": "Prime Output Indicator J",
+    "17": "BOPIF Q Alternation Series",
+    "18": "Dirichlet Eta from BOPIF",
+    "19": "Basic: |loggamma(z)|",
+    "20": "Basic: 1/(1+z²)",
+    "21": "Basic: |z^z|",
+    "22": "Basic: gamma(z)",
+    "23": "Log of Product Rep. for Sin",
+    "24": "Gamma of Product Rep. for Sin",
+    "25": "Gamma Form Product Rep. for Sin",
+    "26": "Custom Riesz — Tan",
+    "27": "Custom Viète — Cos",
+    "28": "Half-Base Viète — Sin",
+    "29": "Log-Power-Base Viète — Sin",
+    "30": "Riesz Tan + Prime Indicator",
+    "31": "Nested Roots Product for 2",
+    "32": "Product Factory (Custom Formula)",
+}
+
+Colormap = Literal["prism", "jet", "plasma", "viridis", "magma"]
+
+# Each point is one Python call on the scalar fallback path, so cap the grid size.
+MAX_POINTS = 400_000
+
+
+class PlotRequest(BaseModel):
+    function: str
+    mode: Literal["2d", "3d"] = "3d"
+    normalize: bool = False
+    colormap: Colormap = "viridis"
+    resolution: float = Field(default=0.15, gt=0, le=5)
+    xmin: float = 2.0
+    xmax: float = 20.0
+    ymin: float = -5.0
+    ymax: float = 5.0
+    elev: float = Field(default=30.0, ge=-90, le=90)
+    azim: float = Field(default=-70.0, ge=-360, le=360)
+    m: float | None = None
+    beta: float | None = None
+    col_normalize: bool = False
+    power_stretch: float = Field(default=1.0, gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _check_region(self) -> "PlotRequest":
+        if self.xmax <= self.xmin or self.ymax <= self.ymin:
+            raise ValueError("Each range needs max > min")
+        points = ((self.xmax - self.xmin) / self.resolution) * ((self.ymax - self.ymin) / self.resolution)
+        if points > MAX_POINTS:
+            raise ValueError(f"{points:,.0f} grid points; raise the resolution step (max {MAX_POINTS:,})")
+        return self
+
+
+def title_for(req: PlotRequest, name: str) -> str:
+    parts = [name, "[Normalized]" if req.normalize else "[Raw]"]
+    coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
+    if any(coeffs):
+        parts.append("[" + ", ".join(c for c in coeffs if c) + "]")
+    if req.col_normalize:
+        parts.append("+col-norm")
+    if req.power_stretch < 1.0:
+        parts.append(f"p={req.power_stretch:.2f}")
+    return "  ".join(parts)
+
+
+def render_png(req: PlotRequest, name: str) -> bytes:
+    X, Y = np.meshgrid(
+        np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
+    )
+    W = compute_grid(
+        req.function,
+        "Y" if req.normalize else "N",
+        X,
+        Y,
+        m_override=req.m,
+        beta_override=req.beta,
+        col_normalize=req.col_normalize,
+        power_stretch=req.power_stretch,
+    )
+    cmap = plt.get_cmap(req.colormap)
+
+    with plt.style.context("dark_background"):
+        if req.mode == "2d":
+            height = 6.5
+            width = min(26.0, max(8.0, height * (req.xmax - req.xmin) / (req.ymax - req.ymin) + 1.2))
+            fig, ax = plt.subplots(figsize=(width, height))
+            mesh = ax.pcolormesh(X, Y, W, cmap=cmap, shading="auto")
+            ax.set_aspect("equal", adjustable="box")
+            # A colorbar axis exactly as tall as the plot.
+            cax = make_axes_locatable(ax).append_axes("right", size="2.5%", pad=0.1)
+            fig.colorbar(mesh, cax=cax, label="Value")
+        else:
+            fig = plt.figure(figsize=(19, 11))
+            ax = fig.add_subplot(111, projection="3d")
+            ax.view_init(elev=req.elev, azim=req.azim)
+            ax.set_box_aspect((5, 5, 1))
+            ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
+            ax.set_zlabel("Value")
+        ax.set_xlabel("Real Axis")
+        ax.set_ylabel("Imaginary Axis")
+        ax.set_title(title_for(req, name))
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+        plt.close(fig)
+    return buf.getvalue()
+
+
+class Coefficients(BaseModel):
+    m: float | None
+    beta: float | None
+    samples: int
+    note: str
+
+
+class _WithOverrides(Special_Functions):
+    """Pins `self.m` / `self.beta`, which each special function assigns internally."""
+
+    def __init__(self, plot_type: str, m: float, beta: float) -> None:
+        self.__dict__["_pinned"] = {"m": m, "beta": beta}
+        super().__init__(plot_type)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        super().__setattr__(name, self.__dict__["_pinned"].get(name, value))
+
+
+def auto_coefficients(
+    function: str, normalize: bool, xmin: float, xmax: float, ymin: float, ymax: float, n: int = 15
+) -> Coefficients:
+    """
+    Fit m and β from a coarse sample at m = β = 1: m = 1/std(log|f|) evens out the spread,
+    β = exp(mean(log|f|) / mean term count) centres the geometric mean.
+    """
+    fn = _WithOverrides("3D", 1.0, 1.0).lamda_function_library("Y" if normalize else "N", selection=function)
+    logs, terms = [], []
+    for x in np.linspace(max(xmin + 0.5, 2.5), xmax - 0.5, n):
+        for y in np.linspace(ymin + 0.5, ymax - 0.5, n):
+            try:
+                raw = float(fn(complex(x, y)))
+            except Exception:
+                continue
+            if raw > 0 and np.isfinite(raw):
+                logs.append(np.log(raw))
+                terms.append(max(int(x) - 1, 1))
+
+    total = n * n
+    if len(logs) < 10:
+        return Coefficients(
+            m=None, beta=None, samples=len(logs), note=f"only {len(logs)}/{total} valid samples"
+        )
+    mu, sigma, n_avg = float(np.mean(logs)), float(np.std(logs)), float(np.mean(terms))
+    if sigma < 1e-6:
+        return Coefficients(
+            m=None, beta=None, samples=len(logs), note="near-zero variance, function looks constant"
+        )
+    return Coefficients(
+        m=float(np.clip(1.0 / sigma, 0.0001, 2.0)),
+        beta=float(np.clip(np.exp(mu / max(n_avg, 1.0)), 0.0001, 2.0)),
+        samples=len(logs),
+        note=f"{len(logs)}/{total} pts · log μ={mu:.3f} σ={sigma:.3f} N̄={n_avg:.0f}",
+    )

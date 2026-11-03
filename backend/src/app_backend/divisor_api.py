@@ -1,0 +1,145 @@
+"""Routes for functions, plots and the user function library."""
+
+import asyncio
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .divisor import compute
+from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
+from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients, render_png
+from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
+from .settings import Settings
+
+
+class FunctionInfo(BaseModel):
+    id: str
+    name: str
+    latex: str
+    term: str
+    user: bool = False
+
+
+class Validation(BaseModel):
+    ok: bool
+    message: str
+    code: str = ""
+
+
+class LatexIn(BaseModel):
+    latex: str = Field(min_length=1, max_length=2000)
+
+
+class CoefficientsRequest(BaseModel):
+    function: str
+    normalize: bool = False
+    xmin: float = 2.0
+    xmax: float = 20.0
+    ymin: float = -5.0
+    ymax: float = 5.0
+
+
+def divisor_router(settings: Settings) -> APIRouter:
+    plots = PlotStore(settings.data_dir / "plots")
+    user_fns = UserFunctionStore(settings.data_dir / "functions.json")
+    compute.load_user_functions([f.model_dump() for f in user_fns.all()])
+    # pyplot keeps global state, so renders take turns.
+    render_lock = asyncio.Lock()
+    ntl = NumpyToLatex()
+    api = APIRouter()
+
+    def names() -> dict[str, str]:
+        return FUNCTION_NAMES | {f.id: f.name for f in user_fns.all()}
+
+    @api.get("/functions")
+    def list_functions() -> list[FunctionInfo]:
+        formulas, terms = ntl.all_formulas(), ntl.all_terms()
+        builtin = [
+            FunctionInfo(id=fid, name=name, latex=formulas.get(fid, ""), term=terms.get(fid, ""))
+            for fid, name in FUNCTION_NAMES.items()
+        ]
+        user = [FunctionInfo(id=f.id, name=f.name, latex="", term=f.latex, user=True) for f in user_fns.all()]
+        return builtin + user
+
+    @api.post("/functions/validate")
+    def validate(req: LatexIn) -> Validation:
+        ltn = LatexToNumpy()
+        ok, message = ltn.validate(req.latex)
+        return Validation(ok=ok, message=message, code=ltn.compile_term(req.latex) if ok else "")
+
+    @api.get("/user-functions")
+    def list_user_functions() -> list[UserFunction]:
+        return user_fns.all()
+
+    def _reload() -> None:
+        compute.load_user_functions([f.model_dump() for f in user_fns.all()])
+
+    def _check(fn: UserFunctionIn) -> None:
+        ok, message = LatexToNumpy().validate(fn.latex)
+        if not ok:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, message)
+
+    @api.post("/user-functions", status_code=status.HTTP_201_CREATED)
+    def create_user_function(fn: UserFunctionIn) -> UserFunction:
+        _check(fn)
+        saved = user_fns.save(fn)
+        _reload()
+        return saved
+
+    @api.put("/user-functions/{fn_id}")
+    def update_user_function(fn_id: str, fn: UserFunctionIn) -> UserFunction:
+        if fn_id not in {f.id for f in user_fns.all()}:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such function")
+        _check(fn)
+        saved = user_fns.save(fn, fn_id)
+        _reload()
+        return saved
+
+    @api.delete("/user-functions/{fn_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_user_function(fn_id: str) -> None:
+        if not user_fns.delete(fn_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such function")
+        _reload()
+
+    @api.post("/plots", status_code=status.HTTP_201_CREATED)
+    async def create_plot(req: PlotRequest) -> Plot:
+        name = names().get(req.function)
+        if name is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {req.function}")
+        async with render_lock:
+            try:
+                png = await asyncio.to_thread(render_png, req, name)
+            except Exception as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Render failed: {exc}") from exc
+        return plots.add(png, name, req)
+
+    @api.get("/plots")
+    def list_plots() -> list[Plot]:
+        return plots.all()
+
+    @api.get("/plots/{plot_id}/image")
+    def plot_image(plot_id: str) -> FileResponse:
+        path = plots.png(plot_id)
+        if path is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
+        return FileResponse(path, media_type="image/png")
+
+    @api.delete("/plots/{plot_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_plot(plot_id: str) -> None:
+        if not plots.delete(plot_id):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
+
+    @api.post("/coefficients")
+    async def coefficients(req: CoefficientsRequest) -> Coefficients:
+        if req.function not in names():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {req.function}")
+        try:
+            return await asyncio.to_thread(
+                auto_coefficients, req.function, req.normalize, req.xmin, req.xmax, req.ymin, req.ymax
+            )
+        except ValueError as exc:
+            # Library functions only: user functions have no scalar form to sample.
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+    return api

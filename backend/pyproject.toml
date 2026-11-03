@@ -1,10 +1,14 @@
 [project]
 name = "app-backend"
 version = "0.1.0"
-description = "Python sidecar for the desktop app"
+description = "Divisor wave math and plotting backend"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.120",
+  "matplotlib>=3.11.2",
+  "mpmath>=1.4.1",
+  "numpy>=2.4.6",
+  "scipy>=1.17.1",
   "uvicorn>=0.38",
 ]
 
@@ -28,6 +32,12 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py311"
+# Research code carried over from the original divisor-wave repo, kept as written.
+extend-exclude = [
+  "src/app_backend/divisor/special_functions.py",
+  "src/app_backend/divisor/compute.py",
+  "src/app_backend/divisor/formula_bridge.py",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
