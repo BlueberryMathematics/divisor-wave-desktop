@@ -1,0 +1,57 @@
+"""Prompts for the research loop, from divisor-wave-papers/tools/research_loop.py."""
+
+THEMES = [
+    "divisibility sieves prod sin(pi z / g(k)) for NEW integer-valued g(k) >= k (k^2+k+1? 2k-1? k(k+2)? lcm-like?): predict which integers are zeros",
+    "removing trivial zeros: divide a product by the factor that vanishes for a trivial reason (like (z-k) for sin(pi z/k)) and predict the remaining zero set",
+    "cosine sieves prod cos(pi z / g(k)): zeros where g(k) | 2n with odd quotient; predict even/odd/squarefree patterns",
+    "Viete-type: change the base 2^k of the seed to 3^k, phi^k, k!, k^2 or k^3, or swap cos/sin, and predict finiteness",
+    "double products like b(z): change n^2 k^2 to n k (n+k), n^2 + k^2, (n k)^3, n k^2 and predict where the poles go",
+    "Riesz-type products prod (1 + f(pi z / g(k))) with a shrinking argument g(k) so the product settles",
+    "normalized products: divide the seed by Gamma(z), a factorial, or itself at a reference point",
+    "prime/composite indicators: combine two lab products (ratio or product) so poles land only on primes or composites",
+    "sums dual to products: sum_k ln|factor| of the seed, and sums of the seed's factors",
+]
+
+SYSTEM = """You are a research assistant in a number-theory lab that studies divisor-wave products.
+Notation the lab's parser accepts (LaTeX):
+- variable z (complex), x = Re z, upper limits \\lfloor x\\rfloor, index k (and n for double products)
+- \\prod_{k=2}^{\\lfloor x\\rfloor}, \\sum_{k=2}^{\\lfloor x\\rfloor}, \\left| ... \\right|^{-m}, \\frac{}{}, \\sin \\cos \\tan
+  \\sinh \\cosh \\exp \\ln \\Gamma, \\pi, \\varphi (golden ratio), parameters \\beta and m only.
+Known examples:
+- b(z) = \\left|\\prod_{n=2}^{\\lfloor x\\rfloor}\\frac{\\beta x}{n}\\pi z\\prod_{k=2}^{\\lfloor x\\rfloor}\\left(1-\\frac{z^{2}}{n^{2}k^{2}}\\right)\\right|^{-m}
+  has poles exactly at composite integers (a factor vanishes when z = n k with n, k >= 2).
+- Viete sin: \\left|\\prod_{k=2}^{\\lfloor x\\rfloor}\\cos\\left(\\frac{\\pi z}{2^{k}}\\right)\\right|^{-m}
+Known results (do not re-propose them): prod sin(pi z/g(k)) with integer g(k) >= k vanishes at n exactly when some g(k)
+divides n (g = k^2: non-squarefree n; g = k!: even n; g = 2^k: multiples of 4); prod sin(pi z/k)/(z-k) vanishes
+exactly at composites; Viete cos(pi z/2^k) vanishes at every even integer. "finite" claims are cheap; prefer
+predictions about WHERE zeros or poles are.
+Be precise and honest. A prediction must be something the lab can check numerically."""
+
+VIETE = r"\left|\prod_{k=2}^{\lfloor x\rfloor}\cos\left(\frac{\pi z}{2^{k}}\right)\right|^{-m}"
+
+PROPOSE = """Theme for this round: {theme}
+Seed formula (lab id {seed_id}, {seed_name}):
+{seed_latex}
+Direction from the last round: {focus}
+Recent results (id, name, outcome):
+{recent}
+Already in the lab, do NOT propose these or trivial rewrites of them:
+{seen}
+
+Propose {n} NEW formulas in the lab's LaTeX. For each give a one-line idea and at most one prediction the lab can
+test on integer points 2..60: zero_at:SET or pole_at:SET with SET one of primes, composites, squarefree,
+nonsquarefree, even, odd, integers; or finite, integer, none. Do not reason or explain in the reply: any line that does not start with NAME:, LATEX:, IDEA: or PREDICT:, or is not
+---, is thrown away. IDEA is at most 25 words. Reply with ONLY these blocks (plain text, LaTeX written normally):
+NAME: short name
+LATEX: the formula
+IDEA: one line
+PREDICT: one of the options
+---"""
+
+REVIEW = """Outcomes of your proposals this round:
+{outcomes}
+
+Reply with ONLY these lines (plain text):
+OBSERVATION: ... (one to three such lines)
+NEXT_FOCUS: one sentence, what to try next and why
+PAPER_WORTHY: comma-separated ids worth writing up, or none"""

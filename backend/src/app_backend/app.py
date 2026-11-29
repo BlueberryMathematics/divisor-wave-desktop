@@ -9,6 +9,7 @@ from . import __version__
 from .auth import require_token
 from .divisor_api import divisor_router
 from .jobs import Job, JobManager, JobRequest
+from .lab_api import lab_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
@@ -104,5 +105,7 @@ def create_app(settings: Settings) -> FastAPI:
         )
 
     api.include_router(divisor_router(settings))
+    lab, _lab_runs = lab_router(settings)
+    api.include_router(lab)
     app.include_router(api)
     return app

@@ -1,0 +1,149 @@
+"""The formula db: in-process calls into formula_db, lab.sql export/import, and read queries for the UI."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import shutil
+import sqlite3
+import threading
+from pathlib import Path
+
+import formula_db
+
+# formula_db is not thread-safe (module state, one connection per call); model calls run in parallel,
+# lab calls go one at a time.
+_LOCK = threading.Lock()
+
+
+def lab_call(db: Path, *args) -> dict:
+    buf, errbuf = io.StringIO(), io.StringIO()
+    err = None
+    with _LOCK, contextlib.redirect_stdout(buf), contextlib.redirect_stderr(errbuf):
+        try:
+            formula_db.main(["--db", str(db), *[str(a) for a in args]])
+        except SystemExit as ex:
+            err = ex.code
+        except Exception as ex:  # noqa: BLE001
+            return {"success": False, "error": f"{type(ex).__name__}: {ex}"}
+    text = buf.getvalue().strip() or (err if isinstance(err, str) else "") or errbuf.getvalue().strip()
+    try:
+        return json.loads(text)
+    except Exception:  # noqa: BLE001
+        return {"success": False, "raw": text[:2000]}
+
+
+def export_sql(db: Path, out: Path) -> bool:
+    """Write the db as SQL text (diffs and packs well in git). Returns whether the file changed."""
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        text = "\n".join(con.iterdump()) + "\n"
+    finally:
+        con.close()
+    if out.exists() and out.read_text(encoding="utf-8") == text:
+        return False
+    tmp = out.with_suffix(".sql.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, out)
+    return True
+
+
+def import_sql(sql: Path, db: Path) -> bool:
+    """Rebuild db from lab.sql when it changed since the last import. Returns whether it rebuilt."""
+    if not sql.exists():
+        return False
+    digest = hashlib.sha256(sql.read_bytes()).hexdigest()
+    stamp = db.with_suffix(".sha256")
+    if db.exists() and stamp.exists() and stamp.read_text() == digest:
+        return False
+    db.parent.mkdir(parents=True, exist_ok=True)
+    tmp = db.with_suffix(".db.tmp")
+    tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(tmp)
+    try:
+        con.executescript(sql.read_text(encoding="utf-8"))
+        con.commit()
+    finally:
+        con.close()
+    with _LOCK:
+        os.replace(tmp, db)
+    stamp.write_text(digest)
+    return True
+
+
+def fresh_scratch(mirror: Path, scratch: Path) -> None:
+    """Local runs start from the shared lab, so their dedupe and seeds match what tester knows."""
+    scratch.parent.mkdir(parents=True, exist_ok=True)
+    if mirror.exists():
+        with _LOCK:
+            shutil.copyfile(mirror, scratch)
+    elif not scratch.exists():
+        lab_call(scratch, "init")
+
+
+def _rows(db: Path, sql: str, params: tuple = ()) -> list[dict]:
+    if not db.exists():
+        return []
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in con.execute(sql, params).fetchall()]
+    finally:
+        con.close()
+
+
+def counts(db: Path) -> dict[str, int]:
+    out = {}
+    for table in ("formulas", "hypotheses", "scores", "sequences", "oeis_links"):
+        rows = _rows(db, f"SELECT count(*) AS n FROM {table}")
+        out[table] = rows[0]["n"] if rows else 0
+    out["supported"] = (
+        _rows(db, "SELECT count(*) AS n FROM hypotheses WHERE status='supported'") or [{"n": 0}]
+    )[0]["n"]
+    return out
+
+
+def formulas(db: Path, q: str = "", family: str = "", limit: int = 100, offset: int = 0) -> list[dict]:
+    where, params = ["f.kind != 'sequence'"], []
+    if q:
+        where.append("(f.name LIKE ? OR f.latex LIKE ? OR f.notes LIKE ? OR f.tags LIKE ?)")
+        params += [f"%{q}%"] * 4
+    if family:
+        where.append("f.family = ?")
+        params.append(family)
+    sql = (
+        "SELECT f.id, f.slug, f.name, f.family, f.latex, f.status, f.tags, f.source, f.notes, f.created, "
+        "s.total AS score FROM formulas f LEFT JOIN scores s ON s.formula_id = f.id "
+        f"WHERE {' AND '.join(where)} ORDER BY f.id DESC LIMIT ? OFFSET ?"
+    )
+    return _rows(db, sql, (*params, limit, offset))
+
+
+def formula(db: Path, fid: int) -> dict | None:
+    rows = _rows(db, "SELECT * FROM formulas WHERE id = ?", (fid,))
+    if not rows:
+        return None
+    out = rows[0]
+    out["hypotheses"] = _rows(
+        db,
+        "SELECT id, statement, status, results FROM hypotheses WHERE predictions LIKE ? ORDER BY id DESC",
+        (f"{fid}|%",),
+    )
+    out["scores"] = _rows(db, "SELECT * FROM scores WHERE formula_id = ?", (fid,))
+    return out
+
+
+def hypotheses(db: Path, status: str = "", limit: int = 200) -> list[dict]:
+    where = "WHERE status = ?" if status else ""
+    params = (status,) if status else ()
+    return _rows(
+        db,
+        f"SELECT id, statement, predictions, status, results FROM hypotheses {where} "
+        "ORDER BY id DESC LIMIT ?",
+        (*params, limit),
+    )
+
+
+def families(db: Path) -> list[dict]:
+    return _rows(db, "SELECT family, count(*) AS n FROM formulas GROUP BY family ORDER BY n DESC")

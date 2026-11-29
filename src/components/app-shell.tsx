@@ -6,11 +6,14 @@ import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
+  Brain,
   FileCode,
+  FileSearch,
   Gauge,
   ImageIcon,
   LayoutDashboard,
   type LucideIcon,
+  MessageSquare,
   NotebookPen,
   PanelLeft,
   PanelRight,
@@ -35,10 +38,14 @@ import { WindowControls } from "@/components/window-controls";
 import { shortcutKeys } from "@/lib/shortcuts";
 import { useSettings } from "@/stores/settings";
 
-const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = [
   { to: "/", label: "Plot", icon: Activity },
   { to: "/gallery", label: "Gallery", icon: ImageIcon },
   { to: "/functions", label: "Functions", icon: FileCode },
+  // /lab stays exact so it isn't lit up alongside /lab/formulas.
+  { to: "/lab", label: "Lab", icon: Brain, exact: true },
+  { to: "/lab/formulas", label: "Formulas", icon: FileSearch },
+  { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/notes", label: "Notes", icon: NotebookPen },
   { to: "/jobs", label: "Jobs", icon: Gauge },
@@ -90,10 +97,10 @@ export function AppShell() {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            {NAV.map(({ to, label, icon: Icon }) => (
+            {NAV.map(({ to, label, icon: Icon, exact }) => (
               <SidebarItem
                 key={to}
-                render={<Link to={to} activeOptions={{ exact: to === "/" }} />}
+                render={<Link to={to} activeOptions={{ exact: exact ?? to === "/" }} />}
                 icon={<Icon />}
                 label={label}
               />

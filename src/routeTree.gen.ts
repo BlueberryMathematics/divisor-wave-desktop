@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as FunctionsRouteImport } from './routes/functions'
 import { Route as GalleryRouteImport } from './routes/gallery'
 import { Route as JobsRouteImport } from './routes/jobs'
@@ -18,10 +19,18 @@ import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as LabIndexRouteImport } from './routes/lab/index'
+import { Route as LabFormulasRouteImport } from './routes/lab/formulas'
+import { Route as LabRunsRunIdRouteImport } from './routes/lab/runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FunctionsRoute = FunctionsRouteImport.update({
@@ -64,9 +73,25 @@ const UiRoute = UiRouteImport.update({
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LabIndexRoute = LabIndexRouteImport.update({
+  id: '/lab/',
+  path: '/lab/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabFormulasRoute = LabFormulasRouteImport.update({
+  id: '/lab/formulas',
+  path: '/lab/formulas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabRunsRunIdRoute = LabRunsRunIdRouteImport.update({
+  id: '/lab/runs/$runId',
+  path: '/lab/runs/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
@@ -75,9 +100,13 @@ export interface FileRoutesByFullPath {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab/': typeof LabIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
@@ -86,10 +115,14 @@ export interface FileRoutesByTo {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab': typeof LabIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
   '/jobs': typeof JobsRoute
@@ -98,11 +131,15 @@ export interface FileRoutesById {
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
   '/ui': typeof UiRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab/': typeof LabIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
     | '/jobs'
@@ -111,9 +148,13 @@ export interface FileRouteTypes {
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/lab/formulas'
+    | '/lab/'
+    | '/lab/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
     | '/jobs'
@@ -122,9 +163,13 @@ export interface FileRouteTypes {
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/lab/formulas'
+    | '/lab'
+    | '/lab/runs/$runId'
   id:
     | '__root__'
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
     | '/jobs'
@@ -133,10 +178,14 @@ export interface FileRouteTypes {
     | '/prototype'
     | '/settings'
     | '/ui'
+    | '/lab/formulas'
+    | '/lab/'
+    | '/lab/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRoute
   FunctionsRoute: typeof FunctionsRoute
   GalleryRoute: typeof GalleryRoute
   JobsRoute: typeof JobsRoute
@@ -145,6 +194,9 @@ export interface RootRouteChildren {
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
   UiRoute: typeof UiRoute
+  LabFormulasRoute: typeof LabFormulasRoute
+  LabIndexRoute: typeof LabIndexRoute
+  LabRunsRunIdRoute: typeof LabRunsRunIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -154,6 +206,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/functions': {
@@ -212,11 +271,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lab/': {
+      id: '/lab/'
+      path: '/lab'
+      fullPath: '/lab/'
+      preLoaderRoute: typeof LabIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/formulas': {
+      id: '/lab/formulas'
+      path: '/lab/formulas'
+      fullPath: '/lab/formulas'
+      preLoaderRoute: typeof LabFormulasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/runs/$runId': {
+      id: '/lab/runs/$runId'
+      path: '/lab/runs/$runId'
+      fullPath: '/lab/runs/$runId'
+      preLoaderRoute: typeof LabRunsRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChatRoute: ChatRoute,
   FunctionsRoute: FunctionsRoute,
   GalleryRoute: GalleryRoute,
   JobsRoute: JobsRoute,
@@ -225,6 +306,9 @@ const rootRouteChildren: RootRouteChildren = {
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
   UiRoute: UiRoute,
+  LabFormulasRoute: LabFormulasRoute,
+  LabIndexRoute: LabIndexRoute,
+  LabRunsRunIdRoute: LabRunsRunIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
