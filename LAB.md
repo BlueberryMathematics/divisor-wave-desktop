@@ -30,14 +30,19 @@ Env: `APP_DATA_DIR` (default `~/.divisor-wave`), `DIVISOR_LAB_REPO`, `DIVISOR_MA
 
 ## The overnight box (tester)
 
-`scripts/lab-writer.ps1` starts Unsloth Studio with the lab model (default `unsloth/Qwen3-8B-GGUF` Q4_K_M,
-4 slots, 32k context: fits the RTX 5060 Ti's 16 GB) unless something already serves :8888, then keeps
-`lab-runner` going. Register it once so it runs in the desktop session (the GPU isn't reachable from a
-plain SSH process):
+`scripts/lab-writer.ps1` gives the lab its own Unsloth Studio: its own studio home
+(`~\.divisor-wave\studio-home`, installed on first run with the official installer), its own skills folder
+(`~\.divisor-wave\skills`, copied from `unsloth-skills`) and port 8890. The PR test tooling on that machine
+installs, overlays and restarts the shared `~\.unsloth\studio`; none of that reaches the lab. The model
+defaults to `unsloth/Qwen3-8B-GGUF` Q4_K_M with 4 slots and 32k context (fits the RTX 5060 Ti's 16 GB).
+It mints the lab's inference key in that home, then keeps `lab-runner` going.
+
+Register it once so it runs in the desktop session (the GPU and the GitHub keyring aren't reachable from
+a plain SSH process):
 
 ```powershell
 schtasks /create /tn DivisorLabWriter /sc onlogon /it /f /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\git_dev\divisor-wave-desktop\scripts\lab-writer.ps1"
 schtasks /run /tn DivisorLabWriter
 ```
 
-Logs: `~\.divisor-wave\lab\writer.log`, `studio.log`. Stop: `schtasks /end /tn DivisorLabWriter`.
+Logs: `~\.divisor-wave\lab\writer.log`, `studio.log`, `install.log`. Stop: `schtasks /end /tn DivisorLabWriter`.

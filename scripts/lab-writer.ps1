@@ -1,30 +1,60 @@
-# The lab writer on the overnight box: Unsloth Studio with the lab model (if nothing serves :8888 yet),
-# then lab-runner, restarted if it dies. Run it from a scheduled task with /it, so the GPU is reachable.
+# The lab writer on the overnight box. The lab gets its own Unsloth Studio (own studio home, port and
+# skills folder), so the PR test tooling that installs, overlays and restarts the shared
+# ~\.unsloth\studio on this machine never touches it. Then lab-runner, restarted if it dies.
+# Run it from a scheduled task with /it: the GPU and the GitHub keyring aren't reachable over SSH.
 param(
   [string]$Repo = "C:\git_dev\divisor-wave-desktop",
   [string]$Model = "unsloth/Qwen3-8B-GGUF",
   [string]$Variant = "Q4_K_M",
+  [int]$Port = 8890,
   [int]$Parallel = 4,
   [int]$Context = 32768
 )
-$dir = "$HOME\.divisor-wave\lab"
+$lab = "$HOME\.divisor-wave"
+$dir = "$lab\lab"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $log = "$dir\writer.log"
 function Say($m) { "$(Get-Date -Format s) $m" | Out-File -Append -Encoding utf8 $log }
-function Alive { try { Invoke-RestMethod http://127.0.0.1:8888/api/liveness -TimeoutSec 3 | Out-Null; $true } catch { $false } }
+function Alive { try { Invoke-RestMethod "http://127.0.0.1:$Port/api/liveness" -TimeoutSec 3 | Out-Null; $true } catch { $false } }
+
+$env:UNSLOTH_STUDIO_HOME = "$lab\studio-home"
+$env:UNSLOTH_STUDIO_SKILLS_HOME = "$lab\skills"
+$py = "$env:UNSLOTH_STUDIO_HOME\unsloth_studio\Scripts\python.exe"
+$unsloth = "$env:UNSLOTH_STUDIO_HOME\unsloth_studio\Scripts\unsloth.exe"
+
+if (-not (Test-Path $unsloth)) {
+  Say "installing Unsloth Studio into $env:UNSLOTH_STUDIO_HOME"
+  New-Item -ItemType Directory -Force $env:UNSLOTH_STUDIO_HOME | Out-Null
+  # Empty stdin keeps the installer non-interactive (no "start now?" launch on 8888).
+  '' | powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://unsloth.ai/install.ps1 | iex" *>> "$dir\install.log"
+  Say "install exit $LASTEXITCODE, unsloth.exe present: $(Test-Path $unsloth)"
+}
+
+# The lab's Unsloth Studio skills, from unsloth-skills, in the lab's own skills folder.
+$skillsRepo = "$lab\unsloth-skills"
+if (Test-Path $skillsRepo) { git -C $skillsRepo pull --quiet } else { git clone --quiet https://github.com/BlueberryMathematics/unsloth-skills.git $skillsRepo }
+New-Item -ItemType Directory -Force $env:UNSLOTH_STUDIO_SKILLS_HOME | Out-Null
+Get-ChildItem "$skillsRepo\skills\*\*\SKILL.md" | ForEach-Object {
+  Copy-Item -Recurse -Force $_.Directory.FullName $env:UNSLOTH_STUDIO_SKILLS_HOME
+}
 
 if (-not (Alive)) {
-  Say "starting Unsloth Studio: $Model $Variant, $Parallel slots, $Context ctx"
-  $unsloth = "$HOME\.unsloth\studio\unsloth_studio\Scripts\unsloth.exe"
+  Say "starting Unsloth Studio on :$Port with $Model $Variant, $Parallel slots, $Context ctx"
   Start-Process -WindowStyle Hidden -FilePath $unsloth `
-    -ArgumentList "studio", "run", "--model", $Model, "--gguf-variant", $Variant, "--parallel", $Parallel, "--max-seq-length", $Context `
+    -ArgumentList "studio", "run", "--model", $Model, "--gguf-variant", $Variant, "--port", $Port, "--parallel", $Parallel, "--max-seq-length", $Context `
     -RedirectStandardOutput "$dir\studio.log" -RedirectStandardError "$dir\studio.err"
   for ($i = 0; $i -lt 180 -and -not (Alive); $i++) { Start-Sleep 5 }
 }
-Say "Unsloth Studio alive: $(Alive)"
+Say "Unsloth Studio alive on :$Port $(Alive)"
+
+$key = "$dir\unsloth-key"
+if (-not (Test-Path $key)) {
+  & $py "$Repo\scripts\make_unsloth_key.py" $key *>> $log
+}
 
 $env:DIVISOR_LAB_WRITER = "1"
 $env:DIVISOR_MACHINE = "tester"
+$env:UNSLOTH_URL = "http://127.0.0.1:$Port"
 $env:UNSLOTH_MODEL = $Model
 Set-Location "$Repo\backend"
 while ($true) {
