@@ -34,7 +34,9 @@ Env: `APP_DATA_DIR` (default `~/.divisor-wave`), `DIVISOR_LAB_REPO`, `DIVISOR_MA
 (`~\.divisor-wave\studio-home`, installed on first run with the official installer), its own skills folder
 (`~\.divisor-wave\skills`, copied from `unsloth-skills`) and port 8890. The PR test tooling on that machine
 installs, overlays and restarts the shared `~\.unsloth\studio`; none of that reaches the lab. The model
-defaults to `unsloth/Qwen3-8B-GGUF` Q4_K_M with 4 slots and 32k context (fits the RTX 5060 Ti's 16 GB).
+defaults to `unsloth/Qwen3-8B-GGUF` Q4_K_M with 4 slots. tester has an RX 5700 XT (8 GB) and an RX 6500 XT (4 GB): there
+is no prebuilt ROCm llama.cpp for RDNA 1 on Windows, so its `start-writer.ps1` passes `-LlamaBackend vulkan -Context 16384`
+(the launcher reinstalls when the backend changes).
 It mints the lab's inference key in that home, then keeps `lab-runner` going.
 
 Register it once so it runs in the desktop session (the GPU and the GitHub keyring aren't reachable from

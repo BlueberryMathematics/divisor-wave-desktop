@@ -8,7 +8,9 @@ param(
   [string]$Variant = "Q4_K_M",
   [int]$Port = 8890,
   [int]$Parallel = 4,
-  [int]$Context = 32768
+  [int]$Context = 32768,
+  # "vulkan" for GPUs with no prebuilt CUDA/ROCm llama.cpp (an RDNA 1 card on Windows); empty = auto.
+  [string]$LlamaBackend = ""
 )
 $lab = "$HOME\.divisor-wave"
 $dir = "$lab\lab"
@@ -24,12 +26,17 @@ $env:UNSLOTH_STUDIO_SKILLS_HOME = "$lab\skills"
 $py = "$env:UNSLOTH_STUDIO_HOME\unsloth_studio\Scripts\python.exe"
 $unsloth = "$env:UNSLOTH_STUDIO_HOME\unsloth_studio\Scripts\unsloth.exe"
 
-if (-not (Test-Path $unsloth)) {
-  Say "installing Unsloth Studio into $env:UNSLOTH_STUDIO_HOME"
+if ($LlamaBackend) { $env:UNSLOTH_LLAMA_CPP_BACKEND = $LlamaBackend }
+$want = if ($LlamaBackend) { $LlamaBackend } else { "auto" }
+$marker = "$env:UNSLOTH_STUDIO_HOME\lab-llama-backend.txt"
+$have = Get-Content $marker -ErrorAction SilentlyContinue
+if (-not (Test-Path $unsloth) -or $have -ne $want) {
+  Say "installing Unsloth Studio into $env:UNSLOTH_STUDIO_HOME (llama.cpp backend: $want)"
   New-Item -ItemType Directory -Force $env:UNSLOTH_STUDIO_HOME | Out-Null
   # Empty stdin keeps the installer non-interactive (no "start now?" launch on 8888).
   '' | powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://unsloth.ai/install.ps1 | iex" *>> "$dir\install.log"
   Say "install exit $LASTEXITCODE, unsloth.exe present: $(Test-Path $unsloth)"
+  if (Test-Path $unsloth) { Set-Content $marker $want }
 }
 
 # The lab's Unsloth Studio skills, from unsloth-skills, in the lab's own skills folder.
