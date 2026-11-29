@@ -1,3 +1,4 @@
+import os
 import stat
 from pathlib import Path
 
@@ -87,6 +88,7 @@ def fake_project(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the fake claude is a sh script")
 def test_run_end_to_end_with_a_fake_claude(fake_project):
     with TestClient(create_app(Settings(token=TOKEN, data_dir=fake_project / "data"))) as client:
         assert client.get("/api/prototypes/status", headers=AUTH).json()["available"] is True
