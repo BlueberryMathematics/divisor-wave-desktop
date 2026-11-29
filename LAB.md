@@ -27,3 +27,17 @@ uv run lab top-formulas --limit 5          # the lab tools from a shell
 
 Env: `APP_DATA_DIR` (default `~/.divisor-wave`), `DIVISOR_LAB_REPO`, `DIVISOR_MACHINE`, `UNSLOTH_URL`,
 `UNSLOTH_MODEL`, `UNSLOTH_API_KEY`, `DIVISOR_CLAUDE_MODEL`.
+
+## The overnight box (tester)
+
+`scripts/lab-writer.ps1` starts Unsloth Studio with the lab model (default `unsloth/Qwen3-8B-GGUF` Q4_K_M,
+4 slots, 32k context: fits the RTX 5060 Ti's 16 GB) unless something already serves :8888, then keeps
+`lab-runner` going. Register it once so it runs in the desktop session (the GPU isn't reachable from a
+plain SSH process):
+
+```powershell
+schtasks /create /tn DivisorLabWriter /sc onlogon /it /f /tr "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\git_dev\divisor-wave-desktop\scripts\lab-writer.ps1"
+schtasks /run /tn DivisorLabWriter
+```
+
+Logs: `~\.divisor-wave\lab\writer.log`, `studio.log`. Stop: `schtasks /end /tn DivisorLabWriter`.
