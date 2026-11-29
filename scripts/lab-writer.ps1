@@ -13,6 +13,8 @@ param(
 $lab = "$HOME\.divisor-wave"
 $dir = "$lab\lab"
 New-Item -ItemType Directory -Force $dir | Out-Null
+# Scheduled tasks start in system32, which Unsloth refuses to run from.
+Set-Location $lab
 $log = "$dir\writer.log"
 function Say($m) { "$(Get-Date -Format s) $m" | Out-File -Append -Encoding utf8 $log }
 function Alive { try { Invoke-RestMethod "http://127.0.0.1:$Port/api/liveness" -TimeoutSec 3 | Out-Null; $true } catch { $false } }
@@ -40,10 +42,11 @@ Get-ChildItem "$skillsRepo\skills\*\*\SKILL.md" | ForEach-Object {
 
 if (-not (Alive)) {
   Say "starting Unsloth Studio on :$Port with $Model $Variant, $Parallel slots, $Context ctx"
-  Start-Process -WindowStyle Hidden -FilePath $unsloth `
+  $p = Start-Process -PassThru -WindowStyle Hidden -WorkingDirectory $lab -FilePath $unsloth `
     -ArgumentList "studio", "run", "--model", $Model, "--gguf-variant", $Variant, "--port", $Port, "--parallel", $Parallel, "--max-seq-length", $Context `
     -RedirectStandardOutput "$dir\studio.log" -RedirectStandardError "$dir\studio.err"
-  for ($i = 0; $i -lt 180 -and -not (Alive); $i++) { Start-Sleep 5 }
+  for ($i = 0; $i -lt 180 -and -not (Alive) -and -not $p.HasExited; $i++) { Start-Sleep 5 }
+  if ($p.HasExited) { Say "Unsloth Studio exited ($($p.ExitCode)), see studio.err" }
 }
 Say "Unsloth Studio alive on :$Port $(Alive)"
 
