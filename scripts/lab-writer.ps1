@@ -52,7 +52,7 @@ Say "Unsloth Studio alive on :$Port $(Alive)"
 
 $key = "$dir\unsloth-key"
 if (-not (Test-Path $key)) {
-  & $py "$Repo\scripts\make_unsloth_key.py" $key *>> $log
+  & $py "$Repo\scripts\make_unsloth_key.py" $key 2>&1 | ForEach-Object { "$_" } | Out-File -Append -Encoding utf8 $log
 }
 
 $env:DIVISOR_LAB_WRITER = "1"
@@ -62,7 +62,8 @@ $env:UNSLOTH_MODEL = $Model
 Set-Location "$Repo\backend"
 while ($true) {
   Say "lab-runner starting"
-  uv run lab-runner *>> $log
+  # Windows PowerShell's >> writes UTF-16; keep the log UTF-8.
+  uv run lab-runner 2>&1 | ForEach-Object { "$_" } | Out-File -Append -Encoding utf8 $log
   Say "lab-runner exited ($LASTEXITCODE), restarting in 30 s"
   Start-Sleep 30
 }
