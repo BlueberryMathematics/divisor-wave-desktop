@@ -105,7 +105,7 @@ def catalog(root: Path) -> str:
         for f in sorted((root / "src/components" / folder).glob("*.tsx")):
             if f.name.endswith((".demo.tsx", ".test.tsx")):
                 continue
-            names = re.findall(r"^export (?:function|const) (\w+)", f.read_text(), re.M)
+            names = re.findall(r"^export (?:function|const) (\w+)", f.read_text(encoding="utf-8"), re.M)
             if names:
                 lines.append(f"@/components/{folder}/{f.stem}: {', '.join(names)}")
     return "\n".join(lines)
