@@ -9,7 +9,7 @@ import time
 
 os.environ.setdefault("DIVISOR_LAB_WRITER", "1")
 
-from . import store  # noqa: E402
+from . import imports, origins, store  # noqa: E402
 from .config import load  # noqa: E402
 from .repo import LabRepo  # noqa: E402
 from .runs import Run, RunManager  # noqa: E402
@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> None:
     if not cfg.main_db.exists():
         store.import_sql(repo.path / "lab.sql", cfg.main_db)
         print("db from lab.sql:", store.counts(cfg.main_db), flush=True)
+    origins.ensure(cfg.main_db)
     # a run that was going when the machine stopped is over
     for r in runs.all():
         if r.state == "running" and r.machine == cfg.machine and not runs.active():
@@ -41,6 +42,9 @@ def main(argv: list[str] | None = None) -> None:
     print(f"runner on {cfg.machine}, repo {repo.path}", flush=True)
     while True:
         repo.pull()
+        if not runs.active() and (n := imports.ingest(cfg, repo, cfg.main_db)):
+            print(f"ingested {n} import batch(es)", flush=True)
+            runs.publish_db(f"{cfg.machine}: ingested {n} import batch(es)")
         if not runs.active():
             done = {r.id for r in runs.all() if r.state != "requested"}
             for p in repo.glob("requests/*.json"):

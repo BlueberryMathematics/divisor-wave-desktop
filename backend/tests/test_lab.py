@@ -139,3 +139,44 @@ def test_unsloth_chat_runs_tool_calls(tmp_path, monkeypatch):
     events = asyncio.run(collect())
     assert [e.split("\n")[0] for e in events] == ["event: tool", "event: tool", "event: delta", "event: end"]
     assert '"status": "done"' in events[1]
+
+
+def test_imports_reach_the_shared_lab_through_the_writer(tmp_path, remote):
+    from app_backend.lab import imports, origins
+
+    mac_cfg = cfg_for(tmp_path, "mac", remote, writer=False)
+    mac_repo = LabRepo(mac_cfg)
+    batch = imports.queue(
+        mac_cfg,
+        mac_repo,
+        "oeis",
+        [{"anum": "a000040", "name": "The prime numbers", "data": "2,3,5,7,11", "mine": False}],
+        "oeis",
+        "",
+    )
+    imports.queue(
+        mac_cfg, mac_repo, "formulas", [{"latex": SIEVE, "name": "from a paper"}], "paper", "arxiv-1234"
+    )
+    assert len(imports.pending(mac_repo)) == 2
+
+    tester_cfg = cfg_for(tmp_path, "tester", remote, writer=True)
+    repo = LabRepo(tester_cfg)
+    repo.pull()
+    store.import_sql(repo.path / "lab.sql", tester_cfg.main_db)
+    assert imports.ingest(tester_cfg, repo, tester_cfg.main_db) == 2
+    assert imports.pending(repo) == []
+    RunManager(tester_cfg, repo).publish_db("ingest")
+
+    mac_repo.pull()
+    assert imports.done(mac_repo, batch["id"])
+    store.import_sql(mac_repo.path / "lab.sql", mac_cfg.mirror_db)
+    import sqlite3
+
+    con = sqlite3.connect(mac_cfg.mirror_db)
+    assert (
+        con.execute("SELECT name FROM oeis_entries WHERE anum='A000040'").fetchone()[0] == "The prime numbers"
+    )
+    row = con.execute(
+        f"SELECT o.origin, o.ref FROM formulas f {origins.ORIGIN_JOIN} WHERE f.name='from a paper'"
+    )
+    assert row.fetchone() == ("paper", "arxiv-1234")

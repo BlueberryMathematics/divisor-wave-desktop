@@ -1,0 +1,161 @@
+"""Imports from any machine into the shared lab: OEIS entries and formulas extracted from papers.
+
+A machine that isn't the writer can't change lab.sql, so it queues a batch in the lab repo
+(imports/<machine>/<id>.json, one writer per file) and the writer ingests it on its next poll,
+recording imports/done/<id>.json. On the writer itself, ingest runs straight away.
+
+Batch: {"id", "machine", "created", "kind": "formulas" | "oeis", "origin", "ref", "items": [...]}
+  formulas item: {"latex", "name"?, "notes"?, "tags"?}
+  oeis item:     {"anum", "name"?, "data"?, "formula"?, "keywords"?, "author"?, "mine"?, "latex"?}
+                 (with "latex", the entry is also added as a formula of origin oeis, ref = anum)
+"""
+
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+
+from . import origins
+from .config import LabConfig
+from .repo import LabRepo
+from .store import lab_call
+
+
+def queue(cfg: LabConfig, repo: LabRepo, kind: str, items: list[dict], origin: str, ref: str = "") -> dict:
+    batch = {
+        "id": time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4],
+        "machine": cfg.machine,
+        "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "kind": kind,
+        "origin": origin,
+        "ref": ref,
+        "items": items,
+    }
+    rel = f"imports/{cfg.machine}/{batch['id']}.json"
+    repo.write_json(rel, batch)
+    if cfg.writer:
+        ingest(cfg, repo, cfg.main_db)
+    elif not repo.push(f"import {kind} {batch['id']} ({len(items)})", [rel]):
+        batch["error"] = f"queued locally, push failed: {repo.error}"
+    return batch
+
+
+def pending(repo: LabRepo) -> list[dict]:
+    done = {p.stem for p in repo.glob("imports/done/*.json")}
+    out = []
+    for p in repo.glob("imports/*/*.json"):
+        if (
+            p.parent.name != "done"
+            and p.stem not in done
+            and (b := repo.read_json(str(p.relative_to(repo.path))))
+        ):
+            out.append(
+                {k: b.get(k) for k in ("id", "machine", "created", "kind", "origin", "ref")}
+                | {"n": len(b.get("items", []))}
+            )
+    return sorted(out, key=lambda b: b["created"])
+
+
+def _upsert_oeis(db: Path, item: dict, formula_ids: list[int]) -> None:
+    con = sqlite3.connect(db)
+    try:
+        con.executescript(origins.SCHEMA)
+        con.execute(
+            "INSERT OR REPLACE INTO oeis_entries (anum, name, data, formula, keywords, author, mine, "
+            "formula_ids, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                item["anum"].upper(),
+                item.get("name", ""),
+                item.get("data", ""),
+                item.get("formula", ""),
+                item.get("keywords", ""),
+                item.get("author", ""),
+                int(bool(item.get("mine"))),
+                ",".join(str(i) for i in formula_ids),
+                time.strftime("%Y-%m-%dT%H:%M:%S"),
+            ),
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _add_formula(db: Path, latex: str, name: str, notes: str, tags: str, origin: str, ref: str) -> dict:
+    res = lab_call(
+        db,
+        "add",
+        "--latex",
+        latex,
+        "--name",
+        name[:100] or ref or origin,
+        "--family",
+        origin,
+        "--tags",
+        ",".join(t for t in (origin, tags) if t),
+        "--source",
+        f"{origin}:{ref}" if ref else origin,
+        "--notes",
+        notes[:500],
+    )
+    fid = res.get("id") or (res.get("duplicate_of") or {}).get("id")
+    if fid and res.get("id"):  # a duplicate keeps the origin it already had
+        origins.set_origin(db, int(fid), origin, ref)
+    return {
+        "latex": latex[:120],
+        "id": fid,
+        "duplicate": bool(res.get("duplicate_of")),
+        "error": None if fid else str(res.get("error") or res.get("raw"))[:200],
+    }
+
+
+def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
+    """Writer only. Applies every pending batch; returns how many it applied."""
+    origins.ensure(db)
+    n = 0
+    for b in pending(repo):
+        batch = repo.read_json(f"imports/{b['machine']}/{b['id']}.json") or {}
+        results = []
+        for item in batch.get("items", []):
+            if batch.get("kind") == "oeis":
+                fids = []
+                if item.get("latex"):
+                    r = _add_formula(
+                        db,
+                        item["latex"],
+                        f"{item['anum']} {item.get('name', '')}",
+                        item.get("formula", ""),
+                        "oeis",
+                        "oeis",
+                        item["anum"].upper(),
+                    )
+                    results.append(r)
+                    fids = [r["id"]] if r["id"] else []
+                _upsert_oeis(db, item, fids)
+                results.append({"anum": item["anum"]})
+            elif item.get("latex"):
+                results.append(
+                    _add_formula(
+                        db,
+                        item["latex"],
+                        item.get("name", ""),
+                        item.get("notes", ""),
+                        item.get("tags", ""),
+                        batch.get("origin", "paper"),
+                        batch.get("ref", ""),
+                    )
+                )
+        repo.write_json(
+            f"imports/done/{b['id']}.json",
+            {
+                "id": b["id"],
+                "ingested": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "by": cfg.machine,
+                "results": results,
+            },
+        )
+        n += 1
+    return n
+
+
+def done(repo: LabRepo, batch_id: str) -> dict | None:
+    return repo.read_json(f"imports/done/{batch_id}.json")

@@ -217,6 +217,11 @@ class RunManager:
             ["lab.sql", "runs", "machines"],
         )
 
+    def publish_db(self, message: str) -> bool:
+        """Writer only: export lab.sql and push it with imports/done, outside any run."""
+        store.export_sql(self.cfg.main_db, self.repo.path / "lab.sql")
+        return self.repo.push(message, ["lab.sql", "imports"])
+
     def heartbeat(self, run: Run | None = None) -> None:
         self.repo.write_json(
             f"machines/{self.cfg.machine}.json",
