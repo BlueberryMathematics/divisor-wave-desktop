@@ -23,6 +23,8 @@ Tools, through the shell only (each prints JSON):
   lab search-formulas "<text>"         lab show-formula <id>
   lab add-and-test "<latex>" --name "<n>" --predict "<prediction>"   (one formula of your own)
 
+Run every lab command in the foreground and wait for its output: never in the background, never
+by polling files. This session ends the moment you stop, and anything still running is lost.
 Budget: at most {rounds} propose-batch rounds and about {minutes:.0f} minutes. {theme_line}
 Work like a lead: start from what the lab already supports, pick a theme, run a batch, read which
 predictions held and which failed, and choose the next theme from that. Prefer predictions about WHERE

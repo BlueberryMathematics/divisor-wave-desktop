@@ -199,4 +199,11 @@ def env_with_lab_cli() -> dict[str, str]:
 
     env = dict(os.environ)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    # A propose-batch call takes minutes; past Bash's default 2 min timeout claude moves it to the
+    # background, then ends its -p session before the round lands.
+    env.update(
+        BASH_DEFAULT_TIMEOUT_MS="1800000",
+        BASH_MAX_TIMEOUT_MS="1800000",
+        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS="1",
+    )
     return env
