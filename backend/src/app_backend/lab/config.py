@@ -45,7 +45,11 @@ class LabConfig:
     def unsloth_key(self) -> str:
         if key := os.environ.get("UNSLOTH_API_KEY"):
             return key.strip()
-        for p in (self.data_dir / "lab" / "unsloth-key", Path.home() / ".night-research" / "key"):
+        for p in (
+            self.data_dir / "lab" / "unsloth-key",
+            Path.home() / ".divisor-wave" / "lab" / "unsloth-key",  # the dev/headless data dir
+            Path.home() / ".night-research" / "key",
+        ):
             if p.exists():
                 return p.read_text().strip()
         return ""
