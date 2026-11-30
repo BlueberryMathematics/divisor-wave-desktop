@@ -62,6 +62,7 @@
     "iconoir-react": "^7.12.1",
     "katex": "^0.16.47",
     "lucide-react": "^1.61.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-resizable-panels": "^4.14.8",

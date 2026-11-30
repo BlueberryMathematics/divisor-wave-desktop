@@ -20,6 +20,8 @@ class LabConfig:
     unsloth_url: str = "http://127.0.0.1:8888"
     unsloth_model: str = DEFAULT_MODEL
     claude_model: str = ""
+    # an OEIS entry whose author, name or comments mention one of these is marked as Leo's own
+    oeis_authors: list[str] = field(default_factory=lambda: ["Borcherding"])
 
     @property
     def repo(self) -> Path:
@@ -61,7 +63,7 @@ class LabConfig:
         path.write_text(json.dumps(keep, indent=2))
 
 
-EDITABLE = ("unsloth_url", "unsloth_model", "claude_model")
+EDITABLE = ("unsloth_url", "unsloth_model", "claude_model", "oeis_authors")
 
 
 def load(data_dir: Path) -> LabConfig:

@@ -6,10 +6,11 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .divisor import compute
+from .divisor import compute, expr
 from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
 from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients
 from .divisor.render_proc import Renderer, RenderStopped
+from .lab.config import load as load_lab_config
 from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
 from .settings import Settings
 
@@ -26,14 +27,19 @@ class Validation(BaseModel):
     ok: bool
     message: str
     code: str = ""
+    # With `expr`: "term" (a product term, can be saved as a user function) or "expr".
+    mode: str = ""
 
 
 class LatexIn(BaseModel):
     latex: str = Field(min_length=1, max_length=2000)
+    # Also accept whole expressions (the Plot page's Custom source), not just product terms.
+    expr: bool = False
 
 
 class CoefficientsRequest(BaseModel):
     function: str
+    latex: str | None = None
     normalize: bool = False
     xmin: float = 2.0
     xmax: float = 20.0
@@ -49,6 +55,7 @@ def divisor_router(settings: Settings) -> APIRouter:
     render_lock = asyncio.Lock()
     renderer = Renderer()
     ntl = NumpyToLatex()
+    lab_db = load_lab_config(settings.data_dir).mirror_db
     api = APIRouter()
 
     def names() -> dict[str, str]:
@@ -67,6 +74,17 @@ def divisor_router(settings: Settings) -> APIRouter:
     @api.post("/functions/validate")
     def validate(req: LatexIn) -> Validation:
         ltn = LatexToNumpy()
+        if req.expr:
+            try:
+                mode, message = expr.classify(req.latex)
+            except ValueError as exc:
+                return Validation(ok=False, message=str(exc))
+            return Validation(
+                ok=True,
+                message=message,
+                code=ltn.compile_term(req.latex) if mode == "term" else "",
+                mode=mode,
+            )
         ok, message = ltn.validate(req.latex)
         return Validation(ok=ok, message=message, code=ltn.compile_term(req.latex) if ok else "")
 
@@ -104,14 +122,33 @@ def divisor_router(settings: Settings) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such function")
         _reload()
 
+    def resolve(function: str, latex: str | None) -> tuple[str, dict | None, str | None]:
+        """(title, formula spec or None for a library id, latex to record)."""
+        if function == "custom":
+            if not latex:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Custom plots need latex")
+            try:
+                return "Custom formula", expr.custom_spec(latex), latex
+            except ValueError as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        if function.startswith("lab:"):
+            fid = function[4:]
+            row = expr.lab_row(lab_db, int(fid)) if fid.isdigit() else None
+            if row is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, f"No lab formula {fid}")
+            return f"Lab #{fid}: {row['name']}", expr.lab_spec(row), row["latex"]
+        name = names().get(function)
+        if name is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {function}")
+        return name, None, latex
+
     @api.post("/plots", status_code=status.HTTP_201_CREATED)
     async def create_plot(req: PlotRequest) -> Plot:
-        name = names().get(req.function)
-        if name is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {req.function}")
+        name, formula, latex = resolve(req.function, req.latex)
+        req = req.model_copy(update={"latex": latex})
         async with render_lock:
             try:
-                png = await renderer.render(req, name, [f.model_dump() for f in user_fns.all()])
+                png = await renderer.render(req, name, [f.model_dump() for f in user_fns.all()], formula)
             except RenderStopped as exc:
                 raise HTTPException(status.HTTP_409_CONFLICT, "Render stopped") from exc
             except Exception as exc:
@@ -140,8 +177,13 @@ def divisor_router(settings: Settings) -> APIRouter:
 
     @api.post("/coefficients")
     async def coefficients(req: CoefficientsRequest) -> Coefficients:
-        if req.function not in names():
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {req.function}")
+        _, formula, _ = resolve(req.function, req.latex)
+        if formula is not None:
+            fitted = await asyncio.to_thread(expr.fit, formula, req.xmin, req.xmax, req.ymin, req.ymax)
+            if fitted is None:
+                return Coefficients(m=None, beta=None, samples=0, note="too few finite samples, or flat")
+            m, beta, samples = fitted
+            return Coefficients(m=m, beta=beta, samples=samples, note=f"{samples}/225 pts")
         try:
             return await asyncio.to_thread(
                 auto_coefficients, req.function, req.normalize, req.xmin, req.xmax, req.ymin, req.ymax

@@ -1,0 +1,130 @@
+import sqlite3
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app_backend.app import create_app
+from app_backend.divisor import expr
+from app_backend.divisor.compute import compute_grid
+from app_backend.divisor.formula_bridge import NumpyToLatex
+from app_backend.settings import Settings
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+SMALL = {"xmin": 2, "xmax": 8, "ymin": -1, "ymax": 1, "resolution": 0.5, "mode": "2d"}
+TERM_1 = r"\beta \frac{x}{k} \sin\!\left(\frac{\pi z}{k}\right)"
+# Lab formula 1399, "Q Prime-Power Sieve III": no |.|^{-m}, so it plots |W|.
+SIEVE = (
+    r"\frac{\sin(\pi z)^3\prod_{k=2}^{\lfloor x\rfloor}"
+    r"\left(\frac{k^2}{\pi z}\sin\left(\frac{\pi z}{k^2}\right)\right)^4}"
+    r"{\prod_{k=2}^{\lfloor x\rfloor}\left(\frac{k}{\pi z}\sin\left(\frac{\pi z}{k}\right)\right)^2}"
+)
+GRID = np.meshgrid(np.arange(2.25, 9, 0.5), np.arange(-1.25, 1.3, 0.5))
+
+
+def _seed_lab(data_dir):
+    db = data_dir / "lab" / "mirror.db"
+    db.parent.mkdir(parents=True)
+    con = sqlite3.connect(db)
+    con.execute(
+        "CREATE TABLE formulas (id INTEGER PRIMARY KEY, name TEXT, kind TEXT, latex TEXT, sympy TEXT, "
+        "defaults TEXT)"
+    )
+    con.execute(
+        "INSERT INTO formulas VALUES (1399, 'Q Prime-Power Sieve III', 'product', ?, '', ?)",
+        (SIEVE, '{"N": {}, "Y": {}}'),
+    )
+    # LaTeX mathlab can't read; the stored sympy is what gets plotted.
+    con.execute(
+        "INSERT INTO formulas VALUES (7, 'Sympy only', 'function', '\\unknowncmd{z}', 'Abs(sin(pi*z))', NULL)"
+    )
+    con.commit()
+    con.close()
+
+
+@pytest.fixture
+def client(tmp_path):
+    _seed_lab(tmp_path)
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=tmp_path))) as c:
+        yield c
+
+
+def test_classify_picks_the_dialect():
+    assert expr.classify(TERM_1)[0] == "term"
+    assert expr.classify(r"\Gamma(z)")[0] == "expr"  # no k: a whole expression, not a product term
+    assert expr.classify(NumpyToLatex().get("1"))[0] == "expr"
+    with pytest.raises(ValueError):
+        expr.classify(r"\frac{")
+
+
+def test_a_term_matches_its_library_function():
+    m, beta = 0.0465, 0.178
+    lib = compute_grid("1", "N", *GRID, m_override=m, beta_override=beta)
+    custom = expr.compute_grid(expr.custom_spec(TERM_1), "N", *GRID, m=m, beta=beta)
+    np.testing.assert_allclose(custom, lib)
+
+
+def test_a_whole_expression_matches_its_library_function():
+    m, beta = 0.0465, 0.178
+    lib = compute_grid("1", "N", *GRID, m_override=m, beta_override=beta)
+    custom = expr.compute_grid(expr.custom_spec(NumpyToLatex().get("1")), "N", *GRID, m=m, beta=beta)
+    np.testing.assert_allclose(custom, lib, rtol=1e-9)
+
+
+def test_shaping_applies_to_custom_surfaces():
+    spec = expr.custom_spec(NumpyToLatex().get("1"))
+    w = expr.compute_grid(spec, "N", *GRID, col_normalize=True)
+    assert np.isclose(w.max(axis=0), 1).all()
+
+
+def test_custom_plot_records_its_latex(client):
+    res = client.post("/api/plots", headers=AUTH, json={"function": "custom", "latex": r"\Gamma(z)", **SMALL})
+    assert res.status_code == 201, res.text
+    plot = res.json()
+    assert plot["title"] == "Custom formula" and plot["params"]["latex"] == r"\Gamma(z)"
+    assert client.get("/api/plots", headers=AUTH).json()[0]["params"]["function"] == "custom"
+
+
+def test_custom_plot_rejects_bad_latex(client):
+    for body in ({"latex": r"\frac{"}, {}):
+        res = client.post("/api/plots", headers=AUTH, json={"function": "custom", **body, **SMALL})
+        assert res.status_code == 422
+
+
+def test_lab_plot_renders_formula_1399(client):
+    res = client.post("/api/plots", headers=AUTH, json={"function": "lab:1399", **SMALL})
+    assert res.status_code == 201, res.text
+    plot = res.json()
+    assert plot["title"] == "Lab #1399: Q Prime-Power Sieve III"
+    assert plot["params"]["latex"] == SIEVE
+    img = client.get(f"/api/plots/{plot['id']}/image", headers=AUTH)
+    assert img.content[:4] == b"\x89PNG"
+
+
+def test_lab_plot_falls_back_to_stored_sympy(client):
+    assert client.post("/api/plots", headers=AUTH, json={"function": "lab:7", **SMALL}).status_code == 201
+
+
+def test_unknown_lab_id(client):
+    for fid in ("lab:5", "lab:abc"):
+        assert client.post("/api/plots", headers=AUTH, json={"function": fid, **SMALL}).status_code == 404
+
+
+def test_validate_reports_the_mode(client):
+    def check(latex, **kw):
+        return client.post("/api/functions/validate", headers=AUTH, json={"latex": latex, **kw}).json()
+
+    term = check(TERM_1, expr=True)
+    assert term["ok"] and term["mode"] == "term" and term["code"]
+    assert check(r"\Gamma(z)", expr=True)["mode"] == "expr"
+    assert not check(r"\frac{", expr=True)["ok"]
+    # Without expr the endpoint keeps checking product terms only, as the user function editor expects.
+    assert not check(NumpyToLatex().get("1"))["ok"]
+
+
+def test_fit_works_for_custom_and_lab(client):
+    for body in ({"function": "custom", "latex": TERM_1}, {"function": "lab:1399"}):
+        res = client.post("/api/coefficients", headers=AUTH, json=body)
+        assert res.status_code == 200, res.text
+        assert res.json()["samples"] > 0

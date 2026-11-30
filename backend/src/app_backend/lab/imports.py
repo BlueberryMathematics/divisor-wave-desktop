@@ -60,6 +60,15 @@ def _upsert_oeis(db: Path, item: dict, formula_ids: list[int]) -> None:
     con = sqlite3.connect(db)
     try:
         con.executescript(origins.SCHEMA)
+        # a re-import keeps the formulas already linked and Leo's mark
+        prev = con.execute(
+            "SELECT formula_ids, mine FROM oeis_entries WHERE anum = ?", (item["anum"].upper(),)
+        ).fetchone()
+        if prev:
+            formula_ids = list(
+                dict.fromkeys([*(int(i) for i in (prev[0] or "").split(",") if i), *formula_ids])
+            )
+            item = item | {"mine": bool(prev[1]) or bool(item.get("mine"))}
         con.execute(
             "INSERT OR REPLACE INTO oeis_entries (anum, name, data, formula, keywords, author, mine, "
             "formula_ids, fetched) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -159,3 +168,32 @@ def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
 
 def done(repo: LabRepo, batch_id: str) -> dict | None:
     return repo.read_json(f"imports/done/{batch_id}.json")
+
+
+def recent(repo: LabRepo, limit: int = 20) -> list[dict]:
+    """Ingested batches, newest first, with what the batch was."""
+    out = []
+    for p in repo.glob("imports/done/*.json"):
+        d = repo.read_json(f"imports/done/{p.name}") or {}
+        src = (
+            next(
+                (
+                    repo.read_json(str(q.relative_to(repo.path)))
+                    for q in repo.glob(f"imports/*/{p.name}")
+                    if q.parent.name != "done"
+                ),
+                None,
+            )
+            or {}
+        )
+        out.append(
+            {k: src.get(k) for k in ("machine", "created", "kind", "origin", "ref")}
+            | {
+                "id": d.get("id", p.stem),
+                "ingested": d.get("ingested"),
+                "by": d.get("by"),
+                "n": len(src.get("items", [])),
+            }
+            | {"results": d.get("results", [])}
+        )
+    return sorted(out, key=lambda b: b["ingested"] or "", reverse=True)[:limit]

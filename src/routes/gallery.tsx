@@ -19,7 +19,7 @@ function Gallery() {
   const navigate = useNavigate();
 
   const open = (plot: Plot) => {
-    load(plot.params, plot.id);
+    load(plot.params, plot.id, plot.title);
     void navigate({ to: "/" });
   };
 

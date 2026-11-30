@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Page } from "@/components/app-shell";
 import { ImageIcon, Play, RotateCcw, Sparkle, Square } from "@/components/icons";
 import { NumberField } from "@/components/number-field";
+import { CustomLatexEditor, FunctionPicker, useLatexValidation } from "@/components/plot/function-picker";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -11,14 +12,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
 import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -36,20 +30,39 @@ import {
   useApi,
   usePlotImage,
 } from "@/lib/divisor";
+import { selection } from "@/lib/plot-source";
 import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
 import { usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/")({ component: PlotPage });
 
 function PlotPage() {
-  const { params, set, current, setCurrent, reset } = usePlot();
-  const { data: functions, ready } = useApi<FunctionInfo[]>("/api/functions");
+  const { params, picker, set, current, setCurrent, reset } = usePlot();
+  const { data: functions, ready, reload: reloadFunctions } = useApi<FunctionInfo[]>("/api/functions");
   const image = usePlotImage(current);
   const [busy, setBusy] = useState(false);
   const [fitting, setFitting] = useState(false);
   const navigate = useNavigate();
 
-  const selected = functions?.find((f) => f.id === params.function);
+  const selected = picker.source === "library" ? functions?.find((f) => f.id === params.function) : undefined;
+  const custom = picker.source === "custom";
+  const { validation, checking, mode } = useLatexValidation(picker.custom, custom);
+  const shown = {
+    library: { title: selected?.name, latex: selected ? selected.latex || selected.term : "" },
+    custom: {
+      title: "Custom formula",
+      // A product term previews with the wrapper it's plotted with.
+      latex:
+        mode === "term"
+          ? String.raw`\left|\prod_{k=2}^{\lfloor x\rfloor}${picker.custom}\right|^{-m}`
+          : picker.custom,
+    },
+    lab: {
+      title: picker.lab ? `Lab #${picker.lab.id}${picker.lab.name ? `: ${picker.lab.name}` : ""}` : undefined,
+      latex: picker.lab?.latex ?? "",
+    },
+  }[picker.source];
+  const nothing = !selection(picker) || (custom && validation?.ok === false);
   const points = gridPoints(params);
   const tooBig = points > MAX_POINTS;
   const badRange = params.xmax <= params.xmin || params.ymax <= params.ymin;
@@ -63,6 +76,7 @@ function PlotPage() {
   }, [started]);
 
   const render = async () => {
+    if (busy || nothing || tooBig || badRange) return;
     setBusy(true);
     const at = Date.now();
     setElapsed(0);
@@ -103,7 +117,7 @@ function PlotPage() {
 
   return (
     <Page
-      title={selected?.name ?? "Plot"}
+      title={shown.title ?? "Plot"}
       description={`${params.mode.toUpperCase()} · ${params.normalize ? "normalized" : "raw"} · ${Math.round(points).toLocaleString()} points`}
       actions={
         busy ? (
@@ -120,16 +134,28 @@ function PlotPage() {
             </Button>
           </div>
         ) : (
-          <Button onClick={render} disabled={!ready || tooBig || badRange}>
+          <Button onClick={render} disabled={!ready || tooBig || badRange || nothing}>
             <Play /> Render
           </Button>
         )
       }
     >
-      {selected && (selected.latex || selected.term) && (
+      {(shown.latex || custom) && (
         <div className="rounded-surface border bg-surface-raised px-4 py-2 text-ink">
-          <Tex block>{selected.latex || selected.term}</Tex>
+          {shown.latex.trim() ? (
+            <Tex block>{shown.latex}</Tex>
+          ) : (
+            <p className="py-2 text-sm text-ink-muted">Your formula shows here as you type.</p>
+          )}
         </div>
+      )}
+      {custom && (
+        <CustomLatexEditor
+          validation={validation}
+          checking={checking}
+          onRender={render}
+          onSaved={() => reloadFunctions()}
+        />
       )}
 
       {tooBig && (
@@ -140,7 +166,7 @@ function PlotPage() {
       )}
 
       {image ? (
-        <img src={image} alt={selected?.name ?? "Plot"} className="w-full rounded-surface border bg-black" />
+        <img src={image} alt={shown.title ?? "Plot"} className="w-full rounded-surface border bg-black" />
       ) : (
         <EmptyState
           icon={busy ? <Spinner /> : <ImageIcon />}
@@ -158,37 +184,7 @@ function PlotPage() {
 
       <Inspector>
         <InspectorSection title="Function">
-          <Select
-            items={functions?.map((f) => ({ value: f.id, label: `${f.id}. ${f.name}` })) ?? []}
-            value={params.function}
-            onValueChange={(v) => v && set({ function: String(v), m: null, beta: null })}
-          >
-            <SelectTrigger size="sm" className="w-full" />
-            <SelectContent>
-              <SelectGroup>
-                <SelectGroupLabel>Library</SelectGroupLabel>
-                {functions
-                  ?.filter((f) => !f.user)
-                  .map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      {f.id}. {f.name}
-                    </SelectItem>
-                  ))}
-              </SelectGroup>
-              {functions?.some((f) => f.user) && (
-                <SelectGroup>
-                  <SelectGroupLabel>Yours</SelectGroupLabel>
-                  {functions
-                    .filter((f) => f.user)
-                    .map((f) => (
-                      <SelectItem key={f.id} value={f.id}>
-                        {f.id}. {f.name}
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-              )}
-            </SelectContent>
-          </Select>
+          <FunctionPicker functions={functions} />
           <Switch size="sm" checked={params.normalize} onCheckedChange={(normalize) => set({ normalize })}>
             Normalize (divide by Γ)
           </Switch>
@@ -288,7 +284,9 @@ function PlotPage() {
               size="sm"
               variant="secondary"
               onClick={fit}
-              disabled={!ready || fitting || selected?.user}
+              disabled={
+                !ready || fitting || nothing || functions?.find((f) => f.id === params.function)?.user
+              }
             >
               {fitting ? <Spinner size="sm" /> : <Sparkle />} Fit
             </Button>

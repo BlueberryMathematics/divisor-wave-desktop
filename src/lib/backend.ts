@@ -81,7 +81,9 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (status.state !== "ready") throw new ApiError(0, `Backend is ${status.state}`);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${status.token}`);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  // FormData sets its own multipart boundary.
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type"))
+    headers.set("Content-Type", "application/json");
   const res = await fetch(`${status.url}${path}`, { ...init, headers });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");

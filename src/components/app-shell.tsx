@@ -9,7 +9,9 @@ import {
   Brain,
   FileCode,
   FileSearch,
+  FileText,
   Gauge,
+  Globe,
   ImageIcon,
   LayoutDashboard,
   type LucideIcon,
@@ -45,6 +47,8 @@ const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = 
   // /lab stays exact so it isn't lit up alongside /lab/formulas.
   { to: "/lab", label: "Lab", icon: Brain, exact: true },
   { to: "/lab/formulas", label: "Formulas", icon: FileSearch },
+  { to: "/lab/oeis", label: "OEIS", icon: Globe },
+  { to: "/papers", label: "Papers", icon: FileText },
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/notes", label: "Notes", icon: NotebookPen },

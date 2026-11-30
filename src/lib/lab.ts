@@ -25,6 +25,8 @@ export interface LabConfig {
   unsloth_url: string;
   unsloth_model: string;
   claude_model: string;
+  /** An OEIS entry mentioning one of these (author, name or comments) is marked as Leo's. */
+  oeis_authors: string[];
 }
 
 export interface LabMachine {
@@ -53,6 +55,23 @@ export interface LabStatus {
   config: LabConfig;
 }
 
+/** Where a formula came from; kept apart from what formula_db records about it. */
+export type Origin = "generated" | "mine" | "paper" | "oeis";
+
+export const ORIGINS: { value: Origin; label: string }[] = [
+  { value: "generated", label: "Lab-generated" },
+  { value: "mine", label: "Mine" },
+  { value: "paper", label: "From papers" },
+  { value: "oeis", label: "OEIS" },
+];
+
+export interface OriginCounts {
+  counts: Record<Origin, number>;
+  /** False until the writer has published origins; every formula then reads as generated. */
+  tracked: boolean;
+  oeis_entries: number;
+}
+
 export interface Formula {
   id: number | string;
   slug: string;
@@ -65,6 +84,8 @@ export interface Formula {
   notes: string;
   created: string;
   score: number | null;
+  origin: Origin;
+  origin_ref: string;
 }
 
 export interface Hypothesis {
@@ -86,7 +107,87 @@ export interface FormulaDetail extends Formula {
   params?: unknown;
   hypotheses: Hypothesis[];
   scores: FormulaScore[];
+  oeis: { anum: string; relation: string; name: string; state: OeisState }[];
   [key: string]: unknown;
+}
+
+/** fetched: in oeis_entries. linked: only referenced from a formula. queued: waiting for the writer. */
+export type OeisState = "fetched" | "linked" | "queued";
+
+export interface OeisRow {
+  anum: string;
+  name: string;
+  mine: boolean;
+  state: OeisState;
+  fetched: string | null;
+  keywords: string;
+  author: string;
+  linked: number;
+  /** Batch id when a (re)import is waiting for the writer. */
+  queued: string | null;
+}
+
+export interface OeisLinkedFormula {
+  id: number;
+  slug: string;
+  name: string;
+  family: string;
+  latex: string;
+  status: string;
+  origin: Origin;
+  origin_ref: string;
+  relations: string[];
+}
+
+export interface OeisEntry extends Omit<OeisRow, "linked"> {
+  data: string;
+  formula: string;
+  terms: string[];
+  formulas: OeisLinkedFormula[];
+}
+
+export interface OeisSearchHit {
+  anum: string;
+  name: string;
+  data: string;
+  formula: string;
+  keywords: string;
+  author: string;
+  mine: boolean;
+  first_terms: number[];
+  /** What the lab already has for it. */
+  have: OeisState | null;
+}
+
+export interface OeisImportResult {
+  batch: { id: string; machine: string; created: string; n: number; error?: string | null };
+  writer: boolean;
+  items: { anum: string; name: string; mine: boolean }[];
+  failed: { anum: string; error: string }[];
+}
+
+export interface ImportBatch {
+  id: string;
+  machine: string;
+  created: string;
+  kind: "oeis" | "formulas";
+  origin: string;
+  ref: string;
+  n: number;
+}
+
+export interface DoneBatch extends Partial<ImportBatch> {
+  id: string;
+  ingested: string | null;
+  by: string | null;
+  results: Record<string, unknown>[];
+}
+
+export interface ImportsState {
+  writer: boolean;
+  oeis_authors: string[];
+  pending: ImportBatch[];
+  done: DoneBatch[];
 }
 
 export interface Family {
@@ -168,8 +269,34 @@ export const lab = {
   sync: () => api<LabStatus>("/api/lab/sync", { method: "POST" }),
   setConfig: (patch: Partial<LabConfig>) =>
     api<LabConfig>("/api/lab/config", { method: "PUT", body: JSON.stringify(patch) }),
-  formulas: (o: { q?: string; family?: string; db?: LabDb; limit?: number; offset?: number } = {}) =>
-    api<Formula[]>(`/api/lab/formulas${qs({ limit: 100, offset: 0, ...o })}`),
+  formulas: ({
+    origin,
+    ...o
+  }: {
+    q?: string;
+    family?: string;
+    origin?: Origin | Origin[];
+    db?: LabDb;
+    limit?: number;
+    offset?: number;
+  } = {}) =>
+    api<Formula[]>(
+      `/api/lab/formulas${qs({ limit: 100, offset: 0, ...o, origin: [origin ?? []].flat().join(",") })}`,
+    ),
+  origins: (db?: LabDb) => api<OriginCounts>(`/api/lab/origins${qs({ db })}`),
+  oeisList: (o: { q?: string; mine?: boolean; limit?: number; offset?: number } = {}) =>
+    api<OeisRow[]>(
+      `/api/lab/oeis${qs({ limit: 100, offset: 0, ...o, mine: o.mine === undefined ? undefined : String(o.mine) })}`,
+    ),
+  oeisEntry: (anum: string) => api<OeisEntry>(`/api/lab/oeis/${encodeURIComponent(anum)}`),
+  oeisSearch: (q: string, start = 0) =>
+    api<{ q: string; start: number; results: OeisSearchHit[] }>("/api/lab/oeis/search", {
+      method: "POST",
+      body: JSON.stringify({ q, start }),
+    }),
+  oeisImport: (anums: string[], mine?: boolean) =>
+    api<OeisImportResult>("/api/lab/oeis/import", { method: "POST", body: JSON.stringify({ anums, mine }) }),
+  imports: () => api<ImportsState>("/api/lab/imports"),
   formula: (id: Formula["id"], db?: LabDb) =>
     api<FormulaDetail>(`/api/lab/formulas/${encodeURIComponent(String(id))}${qs({ db })}`),
   families: (db?: LabDb) => api<Family[]>(`/api/lab/families${qs({ db })}`),
@@ -251,4 +378,37 @@ export function splitTex(src: string): TexPart[] {
   }
   if (last < src.length) parts.push({ kind: "text", text: src.slice(last) });
   return parts;
+}
+
+export const oeisUrl = (anum: string) => `https://oeis.org/${anum.toUpperCase()}`;
+
+/** Where a formula's origin ref points: an OEIS page, a URL, or (for papers) the paper in the library. */
+export function originRef(
+  origin: Origin,
+  ref: string | null | undefined,
+): { text: string; href?: string; paperId?: string } | null {
+  const r = (ref ?? "").trim();
+  if (!r) return null;
+  if (/^A\d{6}$/i.test(r)) return { text: r.toUpperCase(), href: oeisUrl(r) };
+  if (/^https?:\/\//.test(r)) return { text: r, href: r };
+  if (origin === "paper" || origin === "mine") return { text: r, paperId: r };
+  return { text: r };
+}
+
+/** Accepts "A000040", "40", "a40, A287324-A287325" and the like; returns unique A-numbers or null on junk. */
+export function parseAnums(text: string): string[] | null {
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,;]+/).filter(Boolean)) {
+    const range = raw.match(/^[Aa]?(\d{1,7})-[Aa]?(\d{1,7})$/);
+    if (range) {
+      const [lo, hi] = [Number(range[1]), Number(range[2])];
+      if (hi < lo || hi - lo > 50) return null;
+      for (let n = lo; n <= hi; n++) out.push(`A${String(n).padStart(6, "0")}`);
+      continue;
+    }
+    const one = raw.match(/^[Aa]?(\d{1,7})$/);
+    if (!one) return null;
+    out.push(`A${String(Number(one[1])).padStart(6, "0")}`);
+  }
+  return [...new Set(out)];
 }

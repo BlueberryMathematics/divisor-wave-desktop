@@ -1,8 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
-import { Search } from "@/components/icons";
+import { Globe, Search } from "@/components/icons";
 import { JsonBlock, StatusBadge, TexText } from "@/components/lab/lab-bits";
+import { OeisStateBadge, OriginBadge, OriginPills, OriginRef } from "@/components/lab/origin-bits";
 import { Tex } from "@/components/tex";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { Tab, Tabs, TabsList, TabsPanel } from "@/components/ui/tabs";
 import { useBackend } from "@/lib/backend";
+import { useDebounced } from "@/lib/debounce";
 import {
   type Family,
   type Formula,
@@ -23,11 +25,27 @@ import {
   type Hypothesis,
   type LabDb,
   lab,
+  ORIGINS,
+  type Origin,
+  type OriginCounts,
+  oeisUrl,
   sortHypotheses,
 } from "@/lib/lab";
 import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/lab/formulas")({ component: FormulasPage });
+interface FormulasSearch {
+  id?: number;
+  origin?: Origin;
+}
+
+export const Route = createFileRoute("/lab/formulas")({
+  component: FormulasPage,
+  validateSearch: (s: Record<string, unknown>): FormulasSearch => {
+    const id = Number(s.id);
+    const origin = ORIGINS.find((o) => o.value === s.origin)?.value;
+    return { ...(Number.isInteger(id) && id > 0 ? { id } : {}), ...(origin ? { origin } : {}) };
+  },
+});
 
 const PAGE = 100;
 const ALL = "__all";
@@ -39,16 +57,21 @@ function FormulasPage() {
       title="Formulas"
       description="Everything the lab has proposed, with its score, status and the hypotheses tested against it."
       actions={
-        <SegmentedControl
-          aria-label="Database"
-          size="sm"
-          value={db}
-          onValueChange={setDb}
-          options={[
-            { value: "shared", label: "Shared" },
-            { value: "scratch", label: "Scratch" },
-          ]}
-        />
+        <div className="flex items-center gap-3">
+          <Link to="/lab/oeis" className="flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink">
+            <Globe className="size-4" /> OEIS entries
+          </Link>
+          <SegmentedControl
+            aria-label="Database"
+            size="sm"
+            value={db}
+            onValueChange={setDb}
+            options={[
+              { value: "shared", label: "Shared" },
+              { value: "scratch", label: "Scratch" },
+            ]}
+          />
+        </div>
       }
     >
       <Tabs defaultValue="formulas">
@@ -67,15 +90,6 @@ function FormulasPage() {
   );
 }
 
-function useDebounced<T>(value: T, ms = 250) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
-
 function FormulaBrowser({ db }: { db: LabDb }) {
   const ready = useBackend((s) => s.status.state === "ready");
   const [q, setQ] = useState("");
@@ -86,11 +100,19 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Formula["id"] | null>(null);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const origin: Origin = search.origin ?? "generated";
+  const selected = search.id ?? null;
+  const setSelected = (id: Formula["id"] | null) =>
+    void navigate({ search: (s) => ({ ...s, id: id == null ? undefined : Number(id) }), replace: true });
+  const setOrigin = (o: Origin) => void navigate({ search: { origin: o }, replace: true });
+  const [counts, setCounts] = useState<OriginCounts | null>(null);
 
   useEffect(() => {
     if (!ready) return;
     lab.families(db).then(setFamilies, () => setFamilies([]));
+    lab.origins(db).then(setCounts, () => setCounts(null));
   }, [ready, db]);
 
   const fetchPage = async (offset: number) => {
@@ -99,6 +121,7 @@ function FormulaBrowser({ db }: { db: LabDb }) {
       const page = await lab.formulas({
         q: query.trim() || undefined,
         family: family === ALL ? undefined : family,
+        origin,
         db,
         limit: PAGE,
         offset,
@@ -117,10 +140,14 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   useEffect(() => {
     if (!ready) return;
     void fetchPage(0);
-  }, [ready, query, family, db]);
+  }, [ready, query, family, origin, db]);
 
+  const firstDb = useRef(db);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear the selection when the database switches
-  useEffect(() => setSelected(null), [db]);
+  useEffect(() => {
+    if (firstDb.current !== db) setSelected(null);
+    firstDb.current = db;
+  }, [db]);
 
   const familyItems = useMemo(
     () => ({ [ALL]: "All families", ...Object.fromEntries(families.map((f) => [f.family, f.family])) }),
@@ -129,6 +156,15 @@ function FormulaBrowser({ db }: { db: LabDb }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <OriginPills value={origin} onValueChange={setOrigin} counts={counts} />
+        {counts && !counts.tracked && (
+          <span className="text-xs text-ink-muted">
+            Origins aren't in this copy of the lab yet, so everything shows as lab-generated until tester
+            publishes them.
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-60 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted" />
@@ -160,7 +196,23 @@ function FormulaBrowser({ db }: { db: LabDb }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card className="min-w-0 overflow-hidden">
           {rows.length === 0 && !loading ? (
-            <EmptyState className="m-4" title="No formulas" description="Nothing matches these filters." />
+            <EmptyState
+              className="m-4"
+              title="No formulas"
+              description={
+                origin === "oeis" ? (
+                  <>
+                    No formulas came from OEIS yet. OEIS entries live in their own table:{" "}
+                    <Link to="/lab/oeis" className="text-accent hover:underline">
+                      open OEIS
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  "Nothing matches these filters."
+                )
+              }
+            />
           ) : (
             <div className="max-h-[70vh] overflow-auto">
               <table className="w-full text-sm">
@@ -169,6 +221,7 @@ function FormulaBrowser({ db }: { db: LabDb }) {
                     <th className="px-3 py-2 font-medium">ID</th>
                     <th className="px-3 py-2 font-medium">Name</th>
                     <th className="px-3 py-2 font-medium">Family</th>
+                    {origin === "paper" && <th className="px-3 py-2 font-medium">Paper</th>}
                     <th className="px-3 py-2 text-right font-medium">Score</th>
                     <th className="px-3 py-2 font-medium">Status</th>
                   </tr>
@@ -194,6 +247,9 @@ function FormulaBrowser({ db }: { db: LabDb }) {
                         </button>
                       </td>
                       <td className="px-3 py-2 text-ink-muted">{f.family}</td>
+                      {origin === "paper" && (
+                        <td className="max-w-40 truncate px-3 py-2 text-xs text-ink-muted">{f.origin_ref}</td>
+                      )}
                       <td className="px-3 py-2 text-right tabular-nums">
                         {f.score == null ? "—" : f.score.toFixed(2)}
                       </td>
@@ -253,7 +309,13 @@ function FormulaPane({ id, db }: { id: Formula["id"] | null; db: LabDb }) {
           <CardTitle className="flex flex-wrap items-center gap-2">
             <Badge>#{f.id}</Badge> {f.name || f.slug} <StatusBadge status={f.status} />
           </CardTitle>
-          <div className="flex flex-wrap gap-1 text-xs text-ink-muted">
+          <div className="flex flex-wrap items-center gap-1 text-xs text-ink-muted">
+            {f.origin && <OriginBadge origin={f.origin} />}
+            {f.origin_ref && (
+              <span>
+                <OriginRef origin={f.origin} refText={f.origin_ref} /> ·
+              </span>
+            )}
             {f.family && <span>{f.family}</span>}
             {f.source && <span>· {f.source}</span>}
             {f.created && <span>· {f.created}</span>}
@@ -283,6 +345,34 @@ function FormulaPane({ id, db }: { id: Formula["id"] | null; db: LabDb }) {
               </div>
             </CollapsiblePanel>
           </Collapsible>
+        )}
+
+        {(f.oeis ?? []).length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-xs font-medium text-ink-muted">OEIS ({f.oeis.length})</h3>
+            {f.oeis.map((o) => (
+              <div key={`${o.anum}-${o.relation}`} className="flex flex-wrap items-center gap-2 text-sm">
+                <Link
+                  to="/lab/oeis"
+                  search={{ anum: o.anum }}
+                  className="font-mono text-xs text-accent hover:underline"
+                >
+                  {o.anum}
+                </Link>
+                <span className="text-xs text-ink-muted">{o.relation}</span>
+                {o.state !== "fetched" && <OeisStateBadge state={o.state} />}
+                <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                <a
+                  href={oeisUrl(o.anum)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-ink-muted hover:text-accent"
+                >
+                  oeis.org
+                </a>
+              </div>
+            ))}
+          </section>
         )}
 
         <section className="flex flex-col gap-2">

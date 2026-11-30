@@ -383,18 +383,20 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
+const ENGINE_KEYS = ["unsloth_url", "unsloth_model", "claude_model"] as const;
+type EngineKey = (typeof ENGINE_KEYS)[number];
+
 function EngineSettings({ config, onSaved }: { config: LabConfig; onSaved: () => void }) {
   const [draft, setDraft] = useState(config);
   const [saving, setSaving] = useState(false);
   useEffect(() => setDraft(config), [config]);
 
-  const dirty = (Object.keys(config) as (keyof LabConfig)[]).some((k) => draft[k] !== config[k]);
+  const dirty = ENGINE_KEYS.some((k) => draft[k] !== config[k]);
   const save = async () => {
     setSaving(true);
     try {
       const patch: Partial<LabConfig> = {};
-      for (const k of Object.keys(config) as (keyof LabConfig)[])
-        if (draft[k] !== config[k]) patch[k] = draft[k];
+      for (const k of ENGINE_KEYS) if (draft[k] !== config[k]) patch[k] = draft[k];
       await lab.setConfig(patch);
       toast.success("Engine settings saved");
       onSaved();
@@ -405,7 +407,7 @@ function EngineSettings({ config, onSaved }: { config: LabConfig; onSaved: () =>
     }
   };
 
-  const field = (key: keyof LabConfig, label: string, hint: string) => (
+  const field = (key: EngineKey, label: string, hint: string) => (
     <Field>
       <FieldLabel>{label}</FieldLabel>
       <Input size="sm" value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />

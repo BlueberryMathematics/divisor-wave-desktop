@@ -1,0 +1,487 @@
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Search } from "@/components/icons";
+import { Tex } from "@/components/tex";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Spinner } from "@/components/ui/spinner";
+import { toast } from "@/components/ui/toast";
+import { api, useBackend } from "@/lib/backend";
+import { type FunctionInfo, type UserFunction, type Validation, validateLatex } from "@/lib/divisor";
+import {
+  fetchLabFormula,
+  fetchLabFormulas,
+  idQuery,
+  LAB_ORIGINS,
+  type LabFormula,
+  type LabOrigin,
+  type PlotSource,
+} from "@/lib/plot-source";
+import { cn } from "@/lib/utils";
+import { usePlot } from "@/stores/plot";
+
+const LAB_PAGE = 100;
+
+function useDebounced<T>(value: T, ms = 250) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** Live validation of the Custom source's LaTeX; null while there's nothing to check yet. */
+export function useLatexValidation(latex: string, enabled: boolean) {
+  const ready = useBackend((s) => s.status.state === "ready");
+  const debounced = useDebounced(latex, 300);
+  const [result, setResult] = useState<{ latex: string; v: Validation } | null>(null);
+  useEffect(() => {
+    if (!enabled || !ready || !debounced.trim()) return;
+    let stale = false;
+    validateLatex(debounced, true).then(
+      (v) => !stale && setResult({ latex: debounced, v }),
+      (e) => !stale && setResult({ latex: debounced, v: { ok: false, message: String(e), code: "" } }),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [debounced, enabled, ready]);
+  // A result for older text is stale; report "checking" until the new one lands.
+  return {
+    validation: result?.latex === latex ? result.v : null,
+    checking: result?.latex !== latex,
+    // The last known dialect, kept while the next check runs so the preview doesn't flicker.
+    mode: result?.v.mode,
+  };
+}
+
+// A listbox driven from the search field above it: arrows move, Enter picks, hover follows the mouse.
+
+interface Row {
+  key: string;
+  label: ReactNode;
+  lead?: ReactNode;
+  trail?: ReactNode;
+}
+
+function useListNav(rows: Row[], onPick: (key: string) => void, selected: string | null) {
+  const [active, setActive] = useState<string | null>(selected);
+  const index = rows.findIndex((r) => r.key === active);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!rows.length) return;
+    const move = (d: number) => {
+      e.preventDefault();
+      const next =
+        index < 0 ? (d > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, index + d));
+      setActive(rows[next]?.key ?? null);
+    };
+    if (e.key === "ArrowDown") move(1);
+    else if (e.key === "ArrowUp") move(-1);
+    else if (e.key === "PageDown") move(10);
+    else if (e.key === "PageUp") move(-10);
+    else if (e.key === "Enter" && rows[index]) {
+      e.preventDefault();
+      onPick(rows[index].key);
+    }
+  };
+  return { active: index >= 0 ? active : null, setActive, onKeyDown };
+}
+
+function PickList({
+  id,
+  rows,
+  active,
+  selected,
+  onActive,
+  onPick,
+  onEnd,
+  empty,
+  label,
+}: {
+  id: string;
+  rows: Row[];
+  active: string | null;
+  selected: string | null;
+  onActive: (key: string) => void;
+  onPick: (key: string) => void;
+  onEnd?: () => void;
+  empty: ReactNode;
+  label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (active)
+      box.current?.querySelector(`[data-key="${CSS.escape(active)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  return (
+    <div
+      ref={box}
+      id={id}
+      role="listbox"
+      aria-label={label}
+      className="max-h-72 overflow-y-auto rounded-field border bg-surface p-0.5"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        if (onEnd && el.scrollTop + el.clientHeight > el.scrollHeight - 80) onEnd();
+      }}
+    >
+      {rows.length === 0 ? (
+        <div className="px-2 py-3 text-xs text-ink-muted">{empty}</div>
+      ) : (
+        rows.map((r) => (
+          // biome-ignore lint/a11y/useKeyWithClickEvents: keys come from the search field (aria-activedescendant)
+          <div
+            key={r.key}
+            id={`${id}-${r.key}`}
+            data-key={r.key}
+            role="option"
+            aria-selected={r.key === selected}
+            tabIndex={-1}
+            onMouseMove={() => r.key !== active && onActive(r.key)}
+            onClick={() => onPick(r.key)}
+            className={cn(
+              "flex cursor-default items-center gap-2 rounded-item px-2 py-1 text-xs select-none",
+              r.key === active && "bg-accent/12",
+              r.key === selected && "font-medium text-accent",
+            )}
+          >
+            {r.lead && <span className="w-9 shrink-0 font-mono text-[11px] text-ink-muted">{r.lead}</span>}
+            <span className="min-w-0 flex-1 truncate">{r.label}</span>
+            {r.trail && <span className="shrink-0 tabular-nums text-ink-muted">{r.trail}</span>}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function SearchField({
+  value,
+  onChange,
+  listId,
+  active,
+  onKeyDown,
+  placeholder,
+  busy,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  listId: string;
+  active: string | null;
+  onKeyDown: (e: KeyboardEvent) => void;
+  placeholder: string;
+  busy?: boolean;
+}) {
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted" />
+      <Input
+        size="sm"
+        className="pr-7 pl-8"
+        role="combobox"
+        aria-expanded
+        aria-controls={listId}
+        aria-activedescendant={active ? `${listId}-${active}` : undefined}
+        aria-label={placeholder}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {busy && <Spinner size="sm" className="absolute top-1/2 right-2 -translate-y-1/2" />}
+    </div>
+  );
+}
+
+function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
+  const library = usePlot((s) => s.picker.library);
+  const pick = usePlot((s) => s.pick);
+  const [q, setQ] = useState("");
+  const listId = useId();
+  const rows = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (functions ?? [])
+      .filter((f) => !needle || `${f.id} ${f.name} ${f.term}`.toLowerCase().includes(needle))
+      .map((f) => ({ key: f.id, lead: f.id, label: f.name, trail: f.user ? "yours" : undefined }));
+  }, [functions, q]);
+  const onPick = (id: string) => pick({ source: "library", library: id });
+  const nav = useListNav(rows, onPick, library);
+  return (
+    <>
+      <SearchField
+        value={q}
+        onChange={setQ}
+        listId={listId}
+        active={nav.active}
+        onKeyDown={nav.onKeyDown}
+        placeholder="Search the library"
+      />
+      <PickList
+        id={listId}
+        label="Library functions"
+        rows={rows}
+        active={nav.active}
+        selected={library}
+        onActive={nav.setActive}
+        onPick={onPick}
+        empty={functions ? "Nothing matches." : "Loading…"}
+      />
+    </>
+  );
+}
+
+function LabList() {
+  const ready = useBackend((s) => s.status.state === "ready");
+  const picked = usePlot((s) => s.picker.lab);
+  const pick = usePlot((s) => s.pick);
+  const [q, setQ] = useState("");
+  const query = useDebounced(q.trim());
+  const [origins, setOrigins] = useState<LabOrigin[]>([]);
+  const [rows, setRows] = useState<LabFormula[]>([]);
+  const [byId, setById] = useState<LabFormula | null>(null);
+  const [more, setMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hasOrigin, setHasOrigin] = useState(false);
+  const listId = useId();
+  const loadingRef = useRef(false);
+  const origin = origins.join(",");
+
+  const fetchPage = async (offset: number) => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoading(true);
+    try {
+      const page = await fetchLabFormulas({ q: query, origin, limit: LAB_PAGE, offset });
+      setRows((prev) => (offset === 0 ? page : [...prev, ...page]));
+      setMore(page.length === LAB_PAGE);
+      if (page.some((f) => f.origin !== undefined)) setHasOrigin(true);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      loadingRef.current = false;
+      setLoading(false);
+    }
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refetch from the top when a filter changes
+  useEffect(() => {
+    if (ready) void fetchPage(0);
+  }, [ready, query, origin]);
+
+  // The text search doesn't look at ids, so "1399" or "#1399" also fetches that formula.
+  useEffect(() => {
+    const id = idQuery(query);
+    setById(null);
+    if (!ready || id === null) return;
+    let stale = false;
+    fetchLabFormula(id).then(
+      (f) => !stale && setById(f),
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [ready, query]);
+
+  const all = byId ? [byId, ...rows.filter((r) => r.id !== byId.id)] : rows;
+  const formulas = new Map(all.map((f) => [String(f.id), f]));
+  const list: Row[] = all.map((f) => ({
+    key: String(f.id),
+    lead: f.id,
+    label: f.name || f.slug,
+    trail: f.score == null ? undefined : f.score.toFixed(2),
+  }));
+  const onPick = (key: string) => {
+    const f = formulas.get(key);
+    if (f) pick({ source: "lab", lab: { id: Number(f.id), name: f.name || f.slug, latex: f.latex } });
+  };
+  const selected = picked ? String(picked.id) : null;
+  const nav = useListNav(list, onPick, selected);
+  const preview = formulas.get(nav.active ?? selected ?? "");
+
+  return (
+    <>
+      <SearchField
+        value={q}
+        onChange={setQ}
+        listId={listId}
+        active={nav.active}
+        onKeyDown={nav.onKeyDown}
+        placeholder="Search the lab, or #id"
+        busy={loading}
+      />
+      {hasOrigin && (
+        <fieldset className="flex flex-wrap gap-1" aria-label="Origin">
+          {LAB_ORIGINS.map((o) => {
+            const on = origins.includes(o);
+            return (
+              <button
+                key={o}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setOrigins((prev) => (on ? prev.filter((x) => x !== o) : [...prev, o]))}
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-xs outline-none focus-visible:outline-2 focus-visible:outline-accent",
+                  on ? "border-accent bg-accent/10 text-accent" : "text-ink-muted hover:text-ink",
+                )}
+              >
+                {o}
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
+      {error ? (
+        <p className="text-xs text-bad">{error}</p>
+      ) : (
+        <PickList
+          id={listId}
+          label="Lab formulas"
+          rows={list}
+          active={nav.active}
+          selected={selected}
+          onActive={nav.setActive}
+          onPick={onPick}
+          onEnd={more ? () => void fetchPage(rows.length) : undefined}
+          empty={loading ? "Loading…" : "No formulas match."}
+        />
+      )}
+      <span className="text-xs text-ink-muted tabular-nums">
+        {rows.length.toLocaleString()} loaded{more ? ", scroll for more" : ""}
+      </span>
+      {preview && (
+        <div className="overflow-hidden rounded-field border bg-surface-raised px-2 py-1 text-ink">
+          <div className="flex justify-between gap-2 text-xs text-ink-muted">
+            <span className="truncate">
+              #{preview.id} {preview.family}
+            </span>
+            {preview.origin && <span>{preview.origin}</span>}
+          </div>
+          <Tex block className="text-[11px]">
+            {preview.latex}
+          </Tex>
+        </div>
+      )}
+    </>
+  );
+}
+
+const SOURCES: { value: PlotSource; label: string }[] = [
+  { value: "library", label: "Library" },
+  { value: "custom", label: "Custom" },
+  { value: "lab", label: "Lab" },
+];
+
+/** The inspector half of the picker: the source pill and the Library / Lab lists. */
+export function FunctionPicker({ functions }: { functions: FunctionInfo[] | null }) {
+  const source = usePlot((s) => s.picker.source);
+  const pick = usePlot((s) => s.pick);
+  return (
+    <>
+      <SegmentedControl
+        size="sm"
+        aria-label="Function source"
+        className="w-full"
+        value={source}
+        onValueChange={(v) => pick({ source: v })}
+        options={SOURCES}
+      />
+      {source === "library" && <LibraryList functions={functions} />}
+      {source === "lab" && <LabList />}
+      {source === "custom" && (
+        <p className="text-xs text-ink-muted">
+          Type LaTeX under the formula at the top of the page. A product term in k plots as |∏ term|^(-m) and
+          can be saved to your functions; anything else plots as an expression in z.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The Custom source's input, shown under the formula card so the card previews it live. */
+export function CustomLatexEditor({
+  validation,
+  checking,
+  onRender,
+  onSaved,
+}: {
+  validation: Validation | null;
+  checking: boolean;
+  onRender: () => void;
+  onSaved: (fn: UserFunction) => void;
+}) {
+  const latex = usePlot((s) => s.picker.custom);
+  const pick = usePlot((s) => s.pick);
+  const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const canSave = validation?.ok && validation.mode === "term";
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const fn = await api<UserFunction>("/api/user-functions", {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim(), latex }),
+      });
+      toast.success(`Saved as ${fn.id}`, { description: fn.name });
+      setName("");
+      onSaved(fn);
+    } catch (e) {
+      toast.error("Couldn't save", { description: String(e) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Textarea
+        aria-label="Custom LaTeX"
+        value={latex}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        className="min-h-16 font-mono text-xs"
+        placeholder={String.raw`\Gamma(z)  or a product term like  \beta \frac{x}{k}\sin\left(\frac{\pi z}{k}\right)`}
+        onChange={(e) => pick({ source: "custom", custom: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            onRender();
+          }
+        }}
+      />
+      <p
+        role="status"
+        className={cn("text-xs", validation && !validation.ok ? "text-bad" : "text-ink-muted")}
+      >
+        {!latex.trim()
+          ? "Type a formula."
+          : checking || !validation
+            ? "Checking…"
+            : validation.ok && !canSave
+              ? `${validation.message}. Only a product term in k can be saved as a function.`
+              : validation.message}
+      </p>
+      {canSave && (
+        <div className="flex items-center justify-end gap-2">
+          <Input
+            size="sm"
+            className="w-48"
+            placeholder="Name"
+            aria-label="Function name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && name.trim() && void save()}
+          />
+          <Button size="sm" variant="secondary" disabled={!name.trim() || saving} onClick={save}>
+            {saving && <Spinner size="sm" />} Save to my functions
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

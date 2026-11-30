@@ -14,7 +14,9 @@ export type Colormap = "prism" | "jet" | "plasma" | "viridis" | "magma";
 
 /** Mirrors `PlotRequest` in backend/src/app_backend/divisor/render.py. */
 export interface PlotParams {
+  /** A library or user id, "custom" (plots `latex`), or "lab:<id>". */
   function: string;
+  latex: string | null;
   mode: "2d" | "3d";
   normalize: boolean;
   colormap: Colormap;
@@ -49,6 +51,8 @@ export interface Validation {
   ok: boolean;
   message: string;
   code: string;
+  /** Set when validating with `expr`: a "term" can be saved as a user function, an "expr" can't. */
+  mode?: "term" | "expr" | "";
 }
 
 export interface Coefficients {
@@ -62,6 +66,7 @@ export const COLORMAPS: Colormap[] = ["viridis", "plasma", "magma", "jet", "pris
 
 export const DEFAULT_PARAMS: PlotParams = {
   function: "2",
+  latex: null,
   mode: "3d",
   normalize: true,
   colormap: "jet",
@@ -97,6 +102,7 @@ export const fitCoefficients = (p: PlotParams) =>
     method: "POST",
     body: JSON.stringify({
       function: p.function,
+      latex: p.latex,
       normalize: p.normalize,
       xmin: p.xmin,
       xmax: p.xmax,
@@ -105,8 +111,9 @@ export const fitCoefficients = (p: PlotParams) =>
     }),
   });
 
-export const validateLatex = (latex: string) =>
-  api<Validation>("/api/functions/validate", { method: "POST", body: JSON.stringify({ latex }) });
+/** `expr` also accepts whole expressions in z, not just product terms in k. */
+export const validateLatex = (latex: string, expr = false) =>
+  api<Validation>("/api/functions/validate", { method: "POST", body: JSON.stringify({ latex, expr }) });
 
 /** Loads `path` once the backend is ready; `reload` fetches it again. */
 export function useApi<T>(path: string) {

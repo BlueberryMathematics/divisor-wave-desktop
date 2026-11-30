@@ -53,7 +53,10 @@ MAX_POINTS = 400_000
 
 
 class PlotRequest(BaseModel):
+    # A library or user id, "custom" (plots `latex`), or "lab:<id>" (a lab formula).
     function: str
+    # Kept on lab plots too, so the gallery shows what was plotted even if the lab row changes.
+    latex: str | None = Field(default=None, max_length=4000)
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
     colormap: Colormap = "viridis"
@@ -91,20 +94,35 @@ def title_for(req: PlotRequest, name: str) -> str:
     return "  ".join(parts)
 
 
-def render_png(req: PlotRequest, name: str) -> bytes:
+def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    """`formula` is a spec from expr.custom_spec / lab_spec; without one, `req.function` is a library id."""
     X, Y = np.meshgrid(
         np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
     )
-    W = compute_grid(
-        req.function,
-        "Y" if req.normalize else "N",
-        X,
-        Y,
-        m_override=req.m,
-        beta_override=req.beta,
-        col_normalize=req.col_normalize,
-        power_stretch=req.power_stretch,
-    )
+    if formula is not None:
+        from . import expr
+
+        W = expr.compute_grid(
+            formula,
+            "Y" if req.normalize else "N",
+            X,
+            Y,
+            m=req.m,
+            beta=req.beta,
+            col_normalize=req.col_normalize,
+            power_stretch=req.power_stretch,
+        )
+    else:
+        W = compute_grid(
+            req.function,
+            "Y" if req.normalize else "N",
+            X,
+            Y,
+            m_override=req.m,
+            beta_override=req.beta,
+            col_normalize=req.col_normalize,
+            power_stretch=req.power_stretch,
+        )
     cmap = plt.get_cmap(req.colormap)
 
     with plt.style.context("dark_background"):
@@ -190,17 +208,21 @@ def auto_coefficients(
 
 
 def _main(argv: list[str]) -> None:
-    """`python -m app_backend.divisor.render <request json> <name> <out.png> [user functions json]`."""
+    """`python -m app_backend.divisor.render <request json> <name> <out.png> [user fns [formula]]`."""
+    import json
+
     req, name, out = PlotRequest.model_validate_json(argv[0]), argv[1], argv[2]
     if len(argv) > 3:  # the parent's user function library; a fresh process has none loaded
-        import json
-
         from .compute import load_user_functions
 
         with open(argv[3], encoding="utf-8") as f:
             load_user_functions(json.load(f))
+    formula = None
+    if len(argv) > 4:
+        with open(argv[4], encoding="utf-8") as f:
+            formula = json.load(f)
     with open(out, "wb") as f:
-        f.write(render_png(req, name))
+        f.write(render_png(req, name, formula))
 
 
 if __name__ == "__main__":

@@ -22,11 +22,20 @@ class Renderer:
         self._proc: subprocess.Popen | None = None
         self._stopped = False
 
-    async def render(self, req: PlotRequest, name: str, user_functions: list[dict] | None = None) -> bytes:
+    async def render(
+        self,
+        req: PlotRequest,
+        name: str,
+        user_functions: list[dict] | None = None,
+        formula: dict | None = None,
+    ) -> bytes:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "plot.png"
             fns = Path(tmp) / "user_functions.json"
             fns.write_text(json.dumps(user_functions or []), encoding="utf-8")
+            spec = Path(tmp) / "formula.json"
+            if formula is not None:
+                spec.write_text(json.dumps(formula), encoding="utf-8")
             group = (
                 {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
                 if os.name == "nt"
@@ -42,6 +51,7 @@ class Renderer:
                     name,
                     str(out),
                     str(fns),
+                    *([str(spec)] if formula is not None else []),
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,

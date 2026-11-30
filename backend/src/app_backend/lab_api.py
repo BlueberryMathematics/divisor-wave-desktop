@@ -6,9 +6,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .lab import engines, store
+from .lab import engines, imports, oeis, origins, store
 from .lab.chat import ChatRequest, chat_events
 from .lab.config import load
 from .lab.repo import LabRepo
@@ -23,6 +23,18 @@ class ConfigPatch(BaseModel):
     unsloth_url: str | None = None
     unsloth_model: str | None = None
     claude_model: str | None = None
+    oeis_authors: list[str] | None = None
+
+
+class OeisImport(BaseModel):
+    anums: list[str] = Field(min_length=1, max_length=50)
+    # None: mine when the entry mentions one of oeis_authors
+    mine: bool | None = None
+
+
+class OeisSearch(BaseModel):
+    q: str = Field(min_length=1, max_length=1000)
+    start: int = Field(default=0, ge=0)
 
 
 def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
@@ -67,6 +79,7 @@ def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
                 "unsloth_url": cfg.unsloth_url,
                 "unsloth_model": cfg.unsloth_model,
                 "claude_model": cfg.claude_model,
+                "oeis_authors": cfg.oeis_authors,
             },
         }
 
@@ -84,11 +97,29 @@ def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
             "unsloth_url": cfg.unsloth_url,
             "unsloth_model": cfg.unsloth_model,
             "claude_model": cfg.claude_model,
+            "oeis_authors": cfg.oeis_authors,
         }
 
+    def parse_origin(origin: str) -> tuple[str, ...]:
+        picked = tuple(dict.fromkeys(o.strip() for o in origin.split(",") if o.strip()))
+        if bad := [o for o in picked if o not in origins.ORIGINS]:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Unknown origin {', '.join(bad)}; one of {origins.ORIGINS}",
+            )
+        return picked
+
     @r.get("/formulas")
-    def list_formulas(q: str = "", family: str = "", db: str = "shared", limit: int = 100, offset: int = 0):
-        return store.formulas(pick_db(db), q=q, family=family, limit=min(limit, 500), offset=offset)
+    def list_formulas(
+        q: str = "", family: str = "", origin: str = "", db: str = "shared", limit: int = 100, offset: int = 0
+    ):
+        return store.formulas(
+            pick_db(db), q=q, family=family, origin=parse_origin(origin), limit=min(limit, 500), offset=offset
+        )
+
+    @r.get("/origins")
+    def origin_counts(db: str = "shared") -> dict:
+        return store.origin_counts(pick_db(db))
 
     @r.get("/formulas/{fid}")
     def get_formula(fid: int, db: str = "shared"):
@@ -104,6 +135,80 @@ def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
     @r.get("/hypotheses")
     def list_hypotheses(status_: str = "", db: str = "shared", limit: int = 200, status: str = ""):  # noqa: A002
         return store.hypotheses(pick_db(db), status=status or status_, limit=min(limit, 1000))
+
+    @r.get("/oeis")
+    def list_oeis(q: str = "", mine: bool | None = None, limit: int = 100, offset: int = 0):
+        return store.oeis_list(
+            cfg.mirror_db, q=q, mine=mine, queued=oeis.queued(repo), limit=min(limit, 500), offset=offset
+        )
+
+    @r.get("/oeis/{anum}")
+    def get_oeis(anum: str) -> dict:
+        try:
+            a = oeis.norm(anum)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        e = store.oeis_entry(cfg.mirror_db, a, queued=oeis.queued(repo))
+        if e is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{a} is not in the lab")
+        return e
+
+    def local_state() -> dict[str, str]:
+        rows = store.oeis_list(cfg.mirror_db, queued=oeis.queued(repo), limit=10**6)
+        return {r["anum"]: "queued" if r["queued"] and r["state"] != "fetched" else r["state"] for r in rows}
+
+    @r.post("/oeis/search")
+    def search_oeis(req: OeisSearch) -> dict:
+        try:
+            results = oeis.search(req.q, cfg.oeis_authors, req.start)
+        except oeis.OeisUnreachable as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Could not reach {exc}") from exc
+        have = local_state()
+        return {
+            "q": req.q,
+            "start": req.start,
+            "results": [x | {"have": have.get(x["anum"])} for x in results],
+        }
+
+    @r.post("/oeis/import")
+    def import_oeis(req: OeisImport) -> dict:
+        try:
+            anums = list(dict.fromkeys(oeis.norm(a) for a in req.anums))
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        items, failed = [], []
+        for a in anums:
+            try:
+                it = oeis.fetch(a, cfg.oeis_authors)
+            except oeis.OeisUnreachable as exc:
+                failed.append({"anum": a, "error": str(exc)})
+                continue
+            if it is None:
+                failed.append({"anum": a, "error": "not found on OEIS"})
+            else:
+                items.append(it | ({"mine": req.mine} if req.mine is not None else {}))
+        if not items:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "; ".join(f"{f['anum']}: {f['error']}" for f in failed)[:600]
+            )
+        batch = imports.queue(cfg, repo, "oeis", items, "oeis")
+        if cfg.writer:  # queue already ingested it here; other machines need lab.sql
+            runs.publish_db(f"{cfg.machine}: imported {len(items)} OEIS entries")
+        return {
+            "batch": {k: batch.get(k) for k in ("id", "machine", "created", "error")} | {"n": len(items)},
+            "writer": cfg.writer,
+            "items": [{k: it[k] for k in ("anum", "name", "mine")} for it in items],
+            "failed": failed,
+        }
+
+    @r.get("/imports")
+    def list_imports(limit: int = 20) -> dict:
+        return {
+            "writer": cfg.writer,
+            "oeis_authors": cfg.oeis_authors,
+            "pending": imports.pending(repo),
+            "done": imports.recent(repo, min(limit, 200)),
+        }
 
     @r.get("/runs")
     def list_runs() -> list[Run]:
