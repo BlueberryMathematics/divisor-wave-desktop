@@ -187,3 +187,23 @@ def auto_coefficients(
         samples=len(logs),
         note=f"{len(logs)}/{total} pts · log μ={mu:.3f} σ={sigma:.3f} N̄={n_avg:.0f}",
     )
+
+
+def _main(argv: list[str]) -> None:
+    """`python -m app_backend.divisor.render <request json> <name> <out.png> [user functions json]`."""
+    req, name, out = PlotRequest.model_validate_json(argv[0]), argv[1], argv[2]
+    if len(argv) > 3:  # the parent's user function library; a fresh process has none loaded
+        import json
+
+        from .compute import load_user_functions
+
+        with open(argv[3], encoding="utf-8") as f:
+            load_user_functions(json.load(f))
+    with open(out, "wb") as f:
+        f.write(render_png(req, name))
+
+
+if __name__ == "__main__":
+    import sys
+
+    _main(sys.argv[1:])

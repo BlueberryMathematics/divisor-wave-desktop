@@ -89,6 +89,9 @@ export function gridPoints(p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax"
 export const renderPlot = (params: PlotParams) =>
   api<Plot>("/api/plots", { method: "POST", body: JSON.stringify(params) });
 
+/** Stops the render in progress (the backend kills its process); the render call then fails with 409. */
+export const stopRender = () => api<{ stopped: boolean }>("/api/plots/cancel", { method: "POST" });
+
 export const fitCoefficients = (p: PlotParams) =>
   api<Coefficients>("/api/coefficients", {
     method: "POST",

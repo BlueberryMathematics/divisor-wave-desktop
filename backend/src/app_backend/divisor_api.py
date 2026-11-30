@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 
 from .divisor import compute
 from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
-from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients, render_png
+from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients
+from .divisor.render_proc import Renderer, RenderStopped
 from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
 from .settings import Settings
 
@@ -46,6 +47,7 @@ def divisor_router(settings: Settings) -> APIRouter:
     compute.load_user_functions([f.model_dump() for f in user_fns.all()])
     # pyplot keeps global state, so renders take turns.
     render_lock = asyncio.Lock()
+    renderer = Renderer()
     ntl = NumpyToLatex()
     api = APIRouter()
 
@@ -109,10 +111,16 @@ def divisor_router(settings: Settings) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No function {req.function}")
         async with render_lock:
             try:
-                png = await asyncio.to_thread(render_png, req, name)
+                png = await renderer.render(req, name, [f.model_dump() for f in user_fns.all()])
+            except RenderStopped as exc:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Render stopped") from exc
             except Exception as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Render failed: {exc}") from exc
         return plots.add(png, name, req)
+
+    @api.post("/plots/cancel")
+    def cancel_plot() -> dict[str, bool]:
+        return {"stopped": renderer.stop()}
 
     @api.get("/plots")
     def list_plots() -> list[Plot]:

@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Page } from "@/components/app-shell";
-import { ImageIcon, Play, RotateCcw, Sparkle } from "@/components/icons";
+import { ImageIcon, Play, RotateCcw, Sparkle, Square } from "@/components/icons";
 import { NumberField } from "@/components/number-field";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Callout } from "@/components/ui/callout";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
+import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   Select,
@@ -22,6 +23,7 @@ import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { ApiError } from "@/lib/backend";
 import {
   COLORMAPS,
   type Colormap,
@@ -30,9 +32,11 @@ import {
   gridPoints,
   MAX_POINTS,
   renderPlot,
+  stopRender,
   useApi,
   usePlotImage,
 } from "@/lib/divisor";
+import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
 import { usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/")({ component: PlotPage });
@@ -50,16 +54,34 @@ function PlotPage() {
   const tooBig = points > MAX_POINTS;
   const badRange = params.xmax <= params.xmin || params.ymax <= params.ymin;
 
+  const [started, setStarted] = useState<{ at: number; expected: number | null } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!started) return;
+    const id = setInterval(() => setElapsed((Date.now() - started.at) / 1000), 250);
+    return () => clearInterval(id);
+  }, [started]);
+
   const render = async () => {
     setBusy(true);
+    const at = Date.now();
+    setElapsed(0);
+    setStarted({ at, expected: expectedSeconds(params.function, points) });
     try {
       const plot = await renderPlot(params);
+      recordRender(params.function, points, (Date.now() - at) / 1000);
       setCurrent(plot.id);
     } catch (e) {
-      toast.error("Render failed", { description: String(e) });
+      if (e instanceof ApiError && e.status === 409) toast.info("Render stopped");
+      else toast.error("Render failed", { description: String(e) });
     } finally {
       setBusy(false);
+      setStarted(null);
     }
+  };
+
+  const stop = () => {
+    stopRender().catch((e) => toast.error("Couldn't stop the render", { description: String(e) }));
   };
 
   const fit = async () => {
@@ -84,9 +106,24 @@ function PlotPage() {
       title={selected?.name ?? "Plot"}
       description={`${params.mode.toUpperCase()} · ${params.normalize ? "normalized" : "raw"} · ${Math.round(points).toLocaleString()} points`}
       actions={
-        <Button onClick={render} disabled={!ready || busy || tooBig || badRange}>
-          {busy ? <Spinner size="sm" /> : <Play />} Render
-        </Button>
+        busy ? (
+          <div className="flex items-center gap-3">
+            <div className="flex w-48 flex-col gap-1">
+              <Progress value={renderProgress(elapsed, started?.expected ?? null)} />
+              <span className="text-xs tabular-nums text-ink-muted">
+                Rendering {Math.round(elapsed)} s
+                {started?.expected ? ` of ~${Math.max(1, Math.round(started.expected))} s` : ""}
+              </span>
+            </div>
+            <Button variant="secondary" onClick={stop}>
+              <Square /> Stop
+            </Button>
+          </div>
+        ) : (
+          <Button onClick={render} disabled={!ready || tooBig || badRange}>
+            <Play /> Render
+          </Button>
+        )
       }
     >
       {selected && (selected.latex || selected.term) && (
