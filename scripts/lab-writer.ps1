@@ -70,7 +70,8 @@ Set-Location "$Repo\backend"
 while ($true) {
   Say "lab-runner starting"
   # Windows PowerShell's >> writes UTF-16; keep the log UTF-8.
-  uv run lab-runner 2>&1 | ForEach-Object { "$_" } | Out-File -Append -Encoding utf8 $log
+  # python -m, not the lab-runner.exe shim: uv rebuilds that exe on sync and Application Control blocks the new one.
+  uv run python -m app_backend.lab.runner 2>&1 | ForEach-Object { "$_" } | Out-File -Append -Encoding utf8 $log
   Say "lab-runner exited ($LASTEXITCODE), restarting in 30 s"
   Start-Sleep 30
 }
