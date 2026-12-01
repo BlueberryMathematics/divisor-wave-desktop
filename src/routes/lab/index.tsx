@@ -294,6 +294,7 @@ function StartRun({ status }: { status: LabStatus | null }) {
               onValueChange={setMode}
               options={[
                 { value: "loop", label: "Research loop" },
+                { value: "identities", label: "Identities" },
                 {
                   value: "orchestrate",
                   label: "Claude orchestrates Unsloth workers",
@@ -355,6 +356,7 @@ function RunRow({ run }: { run: Run }) {
             {run.where === "tester" ? "Tester" : "This Mac"} ·{" "}
             {run.engine === "claude" ? "Claude" : "Unsloth"}
             {run.mode === "orchestrate" && ` orchestrating ${run.workers} workers`}
+            {run.mode === "identities" && " proposing identities"}
           </span>
           {run.theme && <span className="truncate text-ink-muted">“{run.theme}”</span>}
         </div>

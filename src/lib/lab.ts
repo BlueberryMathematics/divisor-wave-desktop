@@ -256,7 +256,7 @@ export interface Family {
 
 export type RunWhere = "tester" | "local";
 export type RunEngine = "unsloth" | "claude";
-export type RunMode = "loop" | "orchestrate";
+export type RunMode = "loop" | "orchestrate" | "identities";
 export type RunState = "requested" | "running" | "done" | "failed" | "cancelled";
 
 export interface Run {
@@ -411,6 +411,10 @@ export type Tone = "neutral" | "good" | "warn" | "bad";
 
 const STATUS_TONE: Record<string, Tone> = {
   supported: "good",
+  kept: "good",
+  duplicate: "neutral",
+  trivial: "neutral",
+  error: "bad",
   confirmed: "good",
   proven: "good",
   done: "good",

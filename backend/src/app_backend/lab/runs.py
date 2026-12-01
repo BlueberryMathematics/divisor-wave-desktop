@@ -27,7 +27,7 @@ PUSH_EVERY = 600
 class RunRequest(BaseModel):
     where: Literal["tester", "local"] = "local"
     engine: engines.EngineName = "unsloth"
-    mode: Literal["loop", "orchestrate"] = "loop"
+    mode: Literal["loop", "orchestrate", "identities"] = "loop"
     rounds: int = Field(default=12, ge=1, le=500)
     per_round: int = Field(default=6, ge=1, le=40)
     workers: int = Field(default=4, ge=1, le=16)
@@ -174,7 +174,27 @@ class RunManager:
                 self._save(run)
                 self.publish(run)
 
-            if run.mode == "orchestrate":
+            if run.mode == "identities":
+                from ..identities.propose import ProposeConfig, run_identities
+
+                run_identities(
+                    engine,
+                    db,
+                    ProposeConfig(
+                        rounds=run.rounds,
+                        per_round=run.per_round,
+                        max_minutes=run.max_minutes,
+                        theme=run.theme,
+                        source=self.cfg.unsloth_model.split("/")[-1] if run.engine == "unsloth" else "claude",
+                        run_id=run.id,
+                    ),
+                    rounds_log,
+                    self.cfg.data_dir / "identities" / "dedupe-index.json",
+                    log=log,
+                    on_round=on_round,
+                    should_stop=lambda: self.stop_requested(run.id),
+                )
+            elif run.mode == "orchestrate":
                 from .orchestrator import orchestrate
 
                 orchestrate(
