@@ -247,6 +247,14 @@ function PlotPage() {
                 max={180}
                 onChange={(azim) => set({ azim })}
               />
+              <SliderRow
+                label="Height"
+                value={params.height}
+                min={0.25}
+                max={6}
+                step={0.25}
+                onChange={(height) => set({ height })}
+              />
             </>
           )}
         </InspectorSection>

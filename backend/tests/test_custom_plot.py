@@ -169,3 +169,9 @@ def test_soft_scale_renders(client):
     )
     assert r.status_code == 201, r.text
     assert r.json()["params"]["scale"] == "soft"
+
+
+def test_log_ticks_read_as_real_values():
+    from app_backend.divisor.render import _log_tick
+
+    assert _log_tick(0, 0) == "0" and _log_tick(1, 0) == "9" and _log_tick(30, 0) == "$10^{30}$"

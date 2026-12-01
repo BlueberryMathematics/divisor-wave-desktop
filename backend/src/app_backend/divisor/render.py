@@ -5,6 +5,7 @@ from typing import Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import FuncFormatter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
 
@@ -74,6 +75,8 @@ class PlotRequest(BaseModel):
     beta: float | None = None
     col_normalize: bool = False
     power_stretch: float = Field(default=1.0, gt=0, le=1)
+    # 3D box height relative to its 5 x 5 floor.
+    height: float = Field(default=1.0, ge=0.25, le=6)
 
     @model_validator(mode="after")
     def _check_region(self) -> "PlotRequest":
@@ -89,13 +92,25 @@ SCALE_TAGS = {"log": "[Log scale]", "soft": "[Soft cap W/(1+W)]"}
 
 
 def apply_scale(W: np.ndarray, scale: str) -> np.ndarray:
-    """Monotone rescaling of the raw surface: signed log1p, or W / (1 + |W|) into (-1, 1)."""
+    """Monotone rescaling of the raw surface: signed log10(1 + |W|), or W / (1 + |W|) into (-1, 1)."""
     W = np.asarray(W, dtype=float)
     if scale == "log":
-        return np.sign(W) * np.log1p(np.abs(W))
+        return np.sign(W) * np.log10(1 + np.abs(W))
     if scale == "soft":
         return W / (1 + np.abs(W))
     return W
+
+
+def _log_tick(v: float, _pos: int) -> str:
+    """A tick on the log10(1 + |W|) axis, labelled with the real value it stands for."""
+    if abs(v) < 1e-9:
+        return "0"
+    sign = "-" if v < 0 else ""
+    v = abs(v)
+    return f"{sign}{10**v - 1:.3g}" if v < 3 else f"{sign}$10^{{{v:.3g}}}$"
+
+
+_LOG_TICKS = FuncFormatter(_log_tick)
 
 
 def norm_flag(req: PlotRequest) -> str:
@@ -143,7 +158,12 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             col_normalize=req.col_normalize,
             power_stretch=req.power_stretch,
         )
-    W, clipped = clip_spikes(apply_scale(W, req.scale))
+    W = apply_scale(W, req.scale)
+    # Log already tames poles; capping it would hide exactly the heights the scale is there to show.
+    if req.scale == "log":
+        W, clipped = np.where(np.isfinite(W), W, np.max(W[np.isfinite(W)], initial=0)), None
+    else:
+        W, clipped = clip_spikes(W)
     cmap = plt.get_cmap(req.colormap)
     title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
 
@@ -156,14 +176,18 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax.set_aspect("equal", adjustable="box")
             # A colorbar axis exactly as tall as the plot.
             cax = make_axes_locatable(ax).append_axes("right", size="2.5%", pad=0.1)
-            fig.colorbar(mesh, cax=cax, label="Value")
+            bar = fig.colorbar(mesh, cax=cax, label="Value")
+            if req.scale == "log":
+                bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
         else:
             fig = plt.figure(figsize=(19, 11))
             ax = fig.add_subplot(111, projection="3d")
             ax.view_init(elev=req.elev, azim=req.azim)
-            ax.set_box_aspect((5, 5, 1))
+            ax.set_box_aspect((5, 5, req.height))
             ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
             ax.set_zlabel("Value", labelpad=12)
+            if req.scale == "log":
+                ax.zaxis.set_major_formatter(_LOG_TICKS)
         ax.set_xlabel("Real Axis")
         ax.set_ylabel("Imaginary Axis")
         ax.set_title(title)
