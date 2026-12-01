@@ -247,6 +247,26 @@ function PlotPage() {
                 max={180}
                 onChange={(azim) => set({ azim })}
               />
+              <SliderRow
+                label="Height"
+                value={params.height}
+                min={0.25}
+                max={6}
+                step={0.25}
+                onChange={(height) => set({ height })}
+              />
+              <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
+                Lighting
+              </Switch>
+              {scaleChoice(params) !== "gamma" && (
+                <Switch
+                  size="sm"
+                  checked={params.color_by === "gamma"}
+                  onCheckedChange={(on) => set({ color_by: on ? "gamma" : "height" })}
+                >
+                  Color by Γ pattern
+                </Switch>
+              )}
             </>
           )}
         </InspectorSection>

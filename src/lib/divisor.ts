@@ -33,6 +33,12 @@ export interface PlotParams {
   beta: number | null;
   col_normalize: boolean;
   power_stretch: number;
+  /** 3D box height relative to its 5 x 5 floor. */
+  height: number;
+  /** "gamma" paints a 3D surface with the Γ-normalized values instead of its own height. */
+  color_by: "height" | "gamma";
+  /** Shade a 3D surface with a light source. */
+  lighting: boolean;
 }
 
 export type PlotScale = "auto" | "log" | "soft";
@@ -47,7 +53,11 @@ export const SCALE_CHOICES: { value: ScaleChoice; label: string; hint: string }[
     label: "Γ",
     hint: "W / Γ(W): peaks near W ≈ 1.5 and folds tall values back to 0, so poles look like hollow tubes.",
   },
-  { value: "log", label: "Log", hint: "sign(W)·log(1 + |W|): poles keep rising, heights stay comparable." },
+  {
+    value: "log",
+    label: "Log",
+    hint: "log10(1 + |W|), axis labelled with real values: shows how tall poles really get.",
+  },
   { value: "soft", label: "Soft cap", hint: "W / (1 + |W|): poles rise all the way to a flat top at 1." },
 ];
 
@@ -110,6 +120,9 @@ export const DEFAULT_PARAMS: PlotParams = {
   beta: null,
   col_normalize: false,
   power_stretch: 1,
+  height: 1,
+  color_by: "height",
+  lighting: false,
 };
 
 /** Same cap as the backend's MAX_POINTS, so the form can say so before sending. */
