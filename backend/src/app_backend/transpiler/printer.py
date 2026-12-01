@@ -185,7 +185,7 @@ class InfixPrinter:
     def big(self, e):
         kind = "prod" if isinstance(e, sp.Product) else "sum"
         out = self.p(e.function)[0]
-        for var, lo, hi in reversed(e.limits):
+        for var, lo, hi in e.limits:  # limits run innermost first
             out = self.bigop(kind, var.name, self.p(lo)[0], self.p(hi)[0], out)
         return out, ATOM
 

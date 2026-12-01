@@ -213,7 +213,10 @@ def rebind(big, var):
     name = var.name if isinstance(var, sp.Symbol) else str(var)
     old, new = ir.symbol(name), ir.symbol(name, bound=True)
     fn = big.function.xreplace({old: new})
-    lims = [(new if lim[0] == old else lim[0], *lim[1:]) for lim in big.limits]
+    # SymPy folds a nested Product into one multi-limit node, so inner bounds (k up to 2n) need it too.
+    lims = [
+        (new if lim[0] == old else lim[0], *(b.xreplace({old: new}) for b in lim[1:])) for lim in big.limits
+    ]
     return type(big)(fn, *lims)
 
 

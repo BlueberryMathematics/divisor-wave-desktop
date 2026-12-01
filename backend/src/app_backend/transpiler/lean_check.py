@@ -1,7 +1,8 @@
 """Optional: elaborate generated Lean with a real toolchain.
 
-Mathlib output needs a Lake project with Mathlib built (`lake exe cache get`), named by
-DIVISOR_LEAN_PROJECT. Without one this reports that only a syntactic check was possible.
+Mathlib output needs a Lake project with Mathlib built (`lake exe cache get`): DIVISOR_LEAN_PROJECT,
+else `<data dir>/lean` (a folder or a symlink to one). Without one this reports that only a syntactic
+check was possible.
 """
 
 import os
@@ -10,6 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from ..settings import DEFAULT_DATA_DIR
+
 
 def _lake() -> Path | None:
     found = shutil.which("lake") or str(Path.home() / ".elan/bin/lake")
@@ -17,11 +20,13 @@ def _lake() -> Path | None:
 
 
 def available() -> dict:
-    proj = os.environ.get("DIVISOR_LEAN_PROJECT", "")
+    proj = os.environ.get("DIVISOR_LEAN_PROJECT") or str(
+        Path(os.environ.get("APP_DATA_DIR") or DEFAULT_DATA_DIR) / "lean"
+    )
     has_project = bool(proj) and any(Path(proj, f).exists() for f in ("lakefile.lean", "lakefile.toml"))
     ok = has_project and _lake() is not None
-    reason = "" if ok else "no Lean + Mathlib project (set DIVISOR_LEAN_PROJECT); output is syntactic only"
-    return {"available": ok, "project": proj or None, "reason": reason}
+    reason = "" if ok else f"no Lean + Mathlib project at {proj} (or set DIVISOR_LEAN_PROJECT)"
+    return {"available": ok, "project": proj if has_project else None, "reason": reason}
 
 
 def check(source: str, timeout: int = 300) -> dict:

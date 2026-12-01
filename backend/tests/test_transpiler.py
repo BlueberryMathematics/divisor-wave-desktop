@@ -7,7 +7,7 @@ import pytest
 import sympy as sp
 from fastapi.testclient import TestClient
 
-from app_backend.transpiler import LANGS, TranspileError, equivalent, parse, transpile
+from app_backend.transpiler import LANGS, TranspileError, equivalent, ir, lean_check, parse, transpile
 from app_backend.transpiler import python as py_lang
 
 READERS = [k for k, v in LANGS.items() if v.parse is not None and k != "sympy"]
@@ -231,3 +231,58 @@ def test_lean_writes_sequences_over_naturals():
     assert "∑ d ∈ Finset.Icc 1 n, 2 ^ d * ArithmeticFunction.moebius d" in out  # moebius is ℤ-valued
     out = LANGS["lean"].emit(parse("eulerphi(n) - numdiv(n)", "pari"))
     assert "(Nat.totient n : ℤ)" in out and "-(ArithmeticFunction.sigma 0 n : ℤ)" in out  # no ℕ subtraction
+
+
+def test_dependent_bounds_keep_their_nesting():
+    """Product(f, (k, 1, 2n), (n, 1, N)): k is innermost, and its bound depends on n."""
+    k, n = ir.symbol("k", bound=True), ir.symbol("n", bound=True)
+    e = sp.Product(1 - ir.Z / (k * (2 * n + 1)), (k, 1, 2 * n), (n, 1, sp.floor(ir.X)))
+    for lang in READERS:
+        ok, why = equivalent(e, parse(LANGS[lang].emit(e), lang))
+        assert ok, f"{lang}: {why}"
+
+
+LEAN_CASES = [
+    "if re(z) < 2 then 0 else gamma(z)",
+    "if x < 1 and y > 0 or not x == 3 then zeta(z) else loggamma(z)",
+    "exp(z) + log(z) + sqrt(z) + tan(z) + cot(z) + sec(z) + csc(z)",
+    "sinh(z) * cosh(z) / tanh(z) + asin(z) + acos(z) + atan(z)",
+    "floor(x) + ceil(y) + abs(z) + arg(z) + conj(z) + sign(x)",
+    "erf(z) + min(x, y) + max(x, y)",
+    "euler_gamma + golden + e^z + i * z",
+    "sum(n = 1 .. 60) [ (-1)^(n + 1) / n^z ]",
+    "prod(k = 1 .. n) [ prime(k) ] - 1",
+    "sigma(n, 3) + tau(n) * mobius(n) - phi(n)",
+]
+
+
+@pytest.mark.parametrize("src", LEAN_CASES)
+def test_lean_gaps_print_and_read_back(src):
+    e = parse(src, "pseudolang")
+    out = LANGS["lean"].emit(e)
+    assert "sec" not in out and "arcsin" not in out and "arccos" not in out and "!=" not in out
+    back = parse(out, "lean")
+    if "n" in {s.name for s in e.free_symbols}:  # a sequence: compare exact values
+        n = sp.Symbol("n")
+        for v in (1, 2, 6, 12):
+            assert e.subs(n, v).doit() == back.subs(n, v).doit()
+        return
+    ok, why = equivalent(e, back)
+    assert ok, why
+
+
+@pytest.mark.skipif(not lean_check.available()["available"], reason="no Lean + Mathlib project")
+def test_lean_output_elaborates():
+    """Slow (~1 min): every catalog formula and the cases above, elaborated by Lean against Mathlib."""
+    defs = [LANGS["lean"].emit(e).replace("def f ", f"def c{i} ") for i, e in enumerate(CATALOG.values())]
+    lean = LANGS["lean"].emit
+    defs += [lean(parse(s, "pseudolang")).replace("def f ", f"def g{i} ") for i, s in enumerate(LEAN_CASES)]
+    seen, body = set(), []
+    for d in defs:  # one opaque declaration per name across the file
+        for line in d.splitlines():
+            if line.startswith("opaque") and line in seen:
+                continue
+            seen.add(line)
+            body.append(line)
+    r = lean_check.check("\n".join(body), timeout=900)
+    assert r["ok"], r["message"]

@@ -222,7 +222,10 @@ function TranspilePage() {
               {result?.check && <span className="text-ink-muted">{result.check}</span>}
               {to === "lean" && (
                 <>
-                  <Badge tone="warn" title={lean?.reason}>
+                  <Badge
+                    tone={leanResult?.ran ? (leanResult.ok ? "good" : "bad") : "warn"}
+                    title={lean?.reason}
+                  >
                     {leanResult?.ran
                       ? leanResult.ok
                         ? "Lean: elaborates"
