@@ -1,0 +1,169 @@
+import re
+import sqlite3
+from pathlib import Path
+
+import mathlab
+import pytest
+import sympy as sp
+from fastapi.testclient import TestClient
+
+from app_backend.transpiler import LANGS, TranspileError, equivalent, parse, transpile
+from app_backend.transpiler import python as py_lang
+
+READERS = [k for k, v in LANGS.items() if v.parse is not None and k != "sympy"]
+CATALOG = {fid: mathlab.latex_to_sympy(entry[2]) for fid, entry in mathlab.CATALOG.items()}
+SPECIAL = Path(__file__).parents[1] / "src/app_backend/divisor/special_functions.py"
+HELPERS = {"__init__", "product_factory", "lamda_function_library"}  # not formulas
+
+
+@pytest.mark.parametrize("fid", list(CATALOG))
+@pytest.mark.parametrize("lang", READERS)
+def test_catalog_round_trips(fid, lang):
+    e = CATALOG[fid]
+    back = parse(LANGS[lang].emit(e), lang)
+    ok, why = equivalent(e, back)
+    assert ok, f"{lang} #{fid}: {why}\n{LANGS[lang].emit(e)}"
+
+
+def test_special_functions_methods_read_and_round_trip():
+    src = SPECIAL.read_text()
+    names = [n for n in mathlab.python_functions(src) if n not in HELPERS]
+    assert len(names) >= 26
+    for name in names:
+        e = py_lang.parse(src, name)
+        for lang in ("pseudolang", "lean", "latex"):
+            ok, why = equivalent(e, parse(LANGS[lang].emit(e), lang))
+            assert ok, f"{name} via {lang}: {why}"
+
+
+# every direction Leo listed, chained through the registry with its own read-back check
+PAIRS = [
+    ("latex", "python"),
+    ("python", "latex"),
+    ("python", "pseudolang"),
+    ("pseudolang", "python"),
+    ("latex", "pseudolang"),
+    ("pseudolang", "latex"),
+    ("lean", "python"),
+    ("python", "lean"),
+    ("lean", "latex"),
+    ("latex", "lean"),
+    ("lean", "pseudolang"),
+    ("pseudolang", "lean"),
+]
+
+
+@pytest.mark.parametrize(("src_lang", "dst_lang"), PAIRS)
+@pytest.mark.parametrize("fid", ["1", "2", "8", "15", "25", "29", "45"])
+def test_directions(src_lang, dst_lang, fid):
+    src = LANGS[src_lang].emit(CATALOG[fid])
+    r = transpile(src, src_lang, dst_lang)
+    assert r["checked"], f"{src_lang} -> {dst_lang} #{fid}: {r['check']}"
+    ok, why = equivalent(CATALOG[fid], parse(r["output"], dst_lang))
+    assert ok, why
+
+
+@pytest.mark.parametrize(
+    ("pseudo", "expected"),
+    [
+        ("prod(k = 2 .. 6) [ k ]", sp.Integer(720)),
+        ("sum(n = 1 .. 4) [ n^2 ]", sp.Integer(30)),
+        ("|3 - 4*i|", sp.Integer(5)),
+        ("if 2 < 3 then 1 else 0", sp.Integer(1)),
+        ("gamma(5) + floor(2.7) - sqrt(16)", sp.Integer(22)),
+        ("f(z) = beta * z where beta = 2", 2 * sp.Symbol("z")),
+        ("2^3^2", sp.Integer(512)),  # right associative
+        ("-2^2", sp.Integer(-4)),
+    ],
+)
+def test_pseudolang_reads(pseudo, expected):
+    assert sp.simplify(parse(pseudo, "pseudolang").doit() - expected) == 0
+
+
+def test_piecewise_and_logic_round_trip():
+    e = parse("if re(z) < 3 and im(z) > 0 then gamma(z) else |z|^2", "pseudolang")
+    for lang in READERS:
+        assert equivalent(e, parse(LANGS[lang].emit(e), lang))[0], lang
+
+
+def test_lean_reads_common_mathlib_spellings():
+    e = parse("Complex.abs (∏ k in Finset.Icc 2 5, Complex.sin (π * z / (k : ℂ)))", "lean")
+    ref = parse("|prod(k = 2 .. 5) [ sin(pi*z/k) ]|", "pseudolang")
+    assert equivalent(e, ref)[0]
+
+
+def test_lean_definition_header():
+    out = LANGS["lean"].emit(CATALOG["2"])
+    assert out.splitlines()[1].startswith("noncomputable def f (z : ℂ) (β m : ℝ) : ℝ :=")
+    assert "∏ n ∈ Finset.Icc 2 ⌊z.re⌋₊," in out
+
+
+def test_errors_are_transpile_errors():
+    with pytest.raises(TranspileError, match="unknown language"):
+        transpile("z", "maple", "latex")
+    with pytest.raises(TranspileError, match="output only"):
+        transpile("z", "numpy", "latex")
+    with pytest.raises(TranspileError, match="Pseudolang"):
+        transpile("prod(k = 2) [", "pseudolang", "latex")
+
+
+def _lab_db() -> Path | None:
+    p = Path.home() / ".divisor-wave/lab/mirror.db"
+    return p if p.exists() else None
+
+
+@pytest.mark.skipif(_lab_db() is None, reason="no lab mirror on this machine")
+def test_lab_formulas_round_trip():
+    """Every lab formula with a usable IR, read from the local mirror (no lab data in the repo)."""
+    import formula_db
+
+    con = sqlite3.connect(f"file:{_lab_db()}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    rows = [
+        dict(r)
+        for r in con.execute(
+            "SELECT id, name, latex, sympy, defaults FROM formulas "
+            "WHERE kind != 'sequence' AND (id IN (1399, 1410, 1411) OR id % 25 = 0)"
+        )
+    ]
+    tried = 0
+    for r in rows:
+        try:
+            e = formula_db.form_of(r)["expr"]
+        except Exception:  # noqa: BLE001 - rows the lab itself can't read
+            continue
+        if e.has(sp.zoo) or any(not re.fullmatch(r"[A-Za-z_]\w*", s.name) for s in e.free_symbols):
+            continue
+        tried += 1
+        for lang in READERS:
+            ok, why = equivalent(e, parse(LANGS[lang].emit(e), lang))
+            assert ok, f"lab #{r['id']} via {lang}: {why}"
+    assert tried >= 3
+
+
+def test_api(tmp_path, monkeypatch):
+    from app_backend.app import create_app
+    from app_backend.settings import Settings
+
+    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
+    client = TestClient(create_app(Settings.from_env("t")))
+    h = {"Authorization": "Bearer t"}
+    langs = client.get("/api/transpile/languages", headers=h).json()
+    assert {lg["id"] for lg in langs} >= {"latex", "python", "pseudolang", "lean"}
+    r = client.post(
+        "/api/transpile",
+        headers=h,
+        json={
+            "src": r"\left|\prod_{k=2}^{\lfloor x\rfloor}\sin\left(\frac{\pi z}{k}\right)\right|^{-m}",
+            "from_lang": "latex",
+            "to_lang": "pseudolang",
+        },
+    )
+    assert r.status_code == 200 and r.json()["checked"] is True
+    assert r.json()["output"] == "|prod(k = 2 .. floor(x)) [ sin(pi * z / k) ]|^(-m)"
+    assert (
+        client.post(
+            "/api/transpile", headers=h, json={"src": "((", "from_lang": "pseudolang", "to_lang": "latex"}
+        ).status_code
+        == 422
+    )

@@ -1,0 +1,101 @@
+"""The shared intermediate form: SymPy expressions, with the plotter's symbol conventions.
+
+z is the complex variable, x = Re z, y = Im z (real), product/sum indices are integers, and every other
+free symbol is a parameter. Equivalence is numeric: both sides evaluated on the same sample points.
+"""
+
+import math
+
+import numpy as np
+import sympy as sp
+
+Z = sp.Symbol("z")
+X = sp.Symbol("x", real=True)
+Y = sp.Symbol("y", real=True)
+GRID = {"z": Z, "x": X, "y": Y}
+
+
+def symbol(name: str, bound: bool = False) -> sp.Symbol:
+    """The IR symbol for a name: the grid symbols, an integer index, or a parameter."""
+    if name in GRID and not bound:
+        return GRID[name]
+    return sp.Symbol(name, integer=True) if bound else sp.Symbol(name)
+
+
+def params(expr: sp.Expr) -> list[str]:
+    bound = {
+        lim[0]
+        for node in sp.preorder_traversal(expr)
+        if isinstance(node, (sp.Product, sp.Sum))
+        for lim in node.limits
+    }
+    return sorted(s.name for s in expr.free_symbols if s not in GRID.values() and s not in bound)
+
+
+# Off-integer points, so poles and zeros at integers don't decide a comparison.
+SAMPLES = np.array(
+    [
+        2.37 + 0.21j,
+        3.61 - 0.43j,
+        4.13 + 0.77j,
+        5.49 + 0.05j,
+        6.83 - 0.31j,
+        7.27 + 0.58j,
+        2.91 - 0.66j,
+        4.71 + 0.12j,
+    ]
+)
+
+
+def evaluate(expr: sp.Expr, points=SAMPLES, values: dict | None = None) -> np.ndarray:
+    """expr at each point. Parameters get fixed, distinct values (0.37, 0.381, ...) unless given."""
+    import mathlab
+
+    names = params(expr)
+    vals = {p: 0.37 + 0.011 * i for i, p in enumerate(names)}
+    vals.update(values or {})
+    try:
+        f, _, _ = mathlab.compile_expr(expr)
+    except ValueError:  # no vectorized translation (Piecewise, logic): evaluate symbolically per point
+        return _evaluate_symbolic(expr, points, vals)
+    out = []
+    for p in np.atleast_1d(points):
+        Zp = np.array([[complex(p)]])
+        try:
+            with np.errstate(all="ignore"):
+                v = complex(np.asarray(f(Zp, Zp.real, Zp.imag, **vals)).ravel()[0])
+        except (OverflowError, ZeroDivisionError, ValueError):
+            v = complex("nan")
+        out.append(v)
+    return np.array(out)
+
+
+def _evaluate_symbolic(expr, points, vals) -> np.ndarray:
+    subs0 = {sp.Symbol(k): v for k, v in vals.items()}
+    out = []
+    for p in np.atleast_1d(points):
+        p = complex(p)
+        e = expr.xreplace(
+            {**subs0, Z: sp.Float(p.real) + sp.I * sp.Float(p.imag), X: sp.Float(p.real), Y: sp.Float(p.imag)}
+        )
+        try:
+            out.append(complex(e.doit().evalf()))
+        except (TypeError, ValueError):
+            out.append(complex("nan"))
+    return np.array(out)
+
+
+def equivalent(a: sp.Expr, b: sp.Expr, rtol: float = 1e-7, points=SAMPLES) -> tuple[bool, str]:
+    """Numerically equal on the sample points (where both sides are finite)."""
+    if params(a) != params(b):
+        return False, f"parameters differ: {params(a)} vs {params(b)}"
+    va, vb = evaluate(a, points), evaluate(b, points)
+    ok = np.isfinite(va) & np.isfinite(vb)
+    if ok.sum() < max(2, len(va) // 2):
+        if np.array_equal(np.isfinite(va), np.isfinite(vb)) and not ok.any():
+            return True, "both non-finite everywhere"
+        return False, f"only {int(ok.sum())} finite sample points"
+    scale = np.maximum(np.abs(va[ok]), np.abs(vb[ok]))
+    err = np.abs(va[ok] - vb[ok]) / np.where(scale > 0, scale, 1)
+    worst = float(err.max())
+    return worst <= rtol, f"max relative error {worst:.2e}" if not math.isnan(worst) else "nan"
