@@ -5,6 +5,7 @@ from typing import Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LightSource
 from matplotlib.ticker import FuncFormatter
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
@@ -77,6 +78,8 @@ class PlotRequest(BaseModel):
     power_stretch: float = Field(default=1.0, gt=0, le=1)
     # 3D box height relative to its 5 x 5 floor.
     height: float = Field(default=1.0, ge=0.25, le=6)
+    # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
+    color_by: Literal["height", "gamma"] = "height"
 
     @model_validator(mode="after")
     def _check_region(self) -> "PlotRequest":
@@ -126,20 +129,18 @@ def title_for(req: PlotRequest, name: str) -> str:
         parts.append("+col-norm")
     if req.power_stretch < 1.0:
         parts.append(f"p={req.power_stretch:.2f}")
+    if req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y":
+        parts.append("[Γ colors]")
     return "  ".join(parts)
 
 
-def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
-    """`formula` is a spec from expr.custom_spec / lab_spec; without one, `req.function` is a library id."""
-    X, Y = np.meshgrid(
-        np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
-    )
+def _grid(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, flag: str) -> np.ndarray:
     if formula is not None:
         from . import expr
 
-        W = expr.compute_grid(
+        return expr.compute_grid(
             formula,
-            norm_flag(req),
+            flag,
             X,
             Y,
             m=req.m,
@@ -147,17 +148,27 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             col_normalize=req.col_normalize,
             power_stretch=req.power_stretch,
         )
-    else:
-        W = compute_grid(
-            req.function,
-            norm_flag(req),
-            X,
-            Y,
-            m_override=req.m,
-            beta_override=req.beta,
-            col_normalize=req.col_normalize,
-            power_stretch=req.power_stretch,
-        )
+    return compute_grid(
+        req.function,
+        flag,
+        X,
+        Y,
+        m_override=req.m,
+        beta_override=req.beta,
+        col_normalize=req.col_normalize,
+        power_stretch=req.power_stretch,
+    )
+
+
+def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    """`formula` is a spec from expr.custom_spec / lab_spec; without one, `req.function` is a library id."""
+    X, Y = np.meshgrid(
+        np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
+    )
+    W = _grid(req, formula, X, Y, norm_flag(req))
+    # Γ pattern: the Γ-normalized surface's colors painted onto this one, so its bands follow the real shape.
+    gamma_colors = req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y"
+    G = _grid(req, formula, X, Y, "Y") if gamma_colors else None
     W = apply_scale(W, req.scale)
     # Log already tames poles; capping it would hide exactly the heights the scale is there to show.
     if req.scale == "log":
@@ -184,7 +195,12 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax = fig.add_subplot(111, projection="3d")
             ax.view_init(elev=req.elev, azim=req.azim)
             ax.set_box_aspect((5, 5, req.height))
-            ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
+            if G is not None:
+                rgb = cmap(np.clip(np.nan_to_num(G) / 2.0, 0, 1))[..., :3]
+                shaded = LightSource(azdeg=315, altdeg=35).shade_rgb(rgb, W, blend_mode="soft", vert_exag=0.3)
+                ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=shaded, shade=False, linewidth=0)
+            else:
+                ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
             ax.set_zlabel("Value", labelpad=12)
             if req.scale == "log":
                 ax.zaxis.set_major_formatter(_LOG_TICKS)

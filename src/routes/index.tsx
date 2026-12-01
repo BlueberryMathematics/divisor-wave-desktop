@@ -255,6 +255,15 @@ function PlotPage() {
                 step={0.25}
                 onChange={(height) => set({ height })}
               />
+              {scaleChoice(params) !== "gamma" && (
+                <Switch
+                  size="sm"
+                  checked={params.color_by === "gamma"}
+                  onCheckedChange={(on) => set({ color_by: on ? "gamma" : "height" })}
+                >
+                  Color by Γ pattern
+                </Switch>
+              )}
             </>
           )}
         </InspectorSection>

@@ -35,6 +35,8 @@ export interface PlotParams {
   power_stretch: number;
   /** 3D box height relative to its 5 x 5 floor. */
   height: number;
+  /** "gamma" paints a 3D surface with the Γ-normalized values instead of its own height. */
+  color_by: "height" | "gamma";
 }
 
 export type PlotScale = "auto" | "log" | "soft";
@@ -117,6 +119,7 @@ export const DEFAULT_PARAMS: PlotParams = {
   col_normalize: false,
   power_stretch: 1,
   height: 1,
+  color_by: "height",
 };
 
 /** Same cap as the backend's MAX_POINTS, so the form can say so before sending. */

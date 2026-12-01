@@ -175,3 +175,10 @@ def test_log_ticks_read_as_real_values():
     from app_backend.divisor.render import _log_tick
 
     assert _log_tick(0, 0) == "0" and _log_tick(1, 0) == "9" and _log_tick(30, 0) == "$10^{30}$"
+
+
+def test_gamma_colors_render_on_a_log_surface(client):
+    body = {**SMALL, "mode": "3d", "function": "2", "scale": "log", "color_by": "gamma"}
+    r = client.post("/api/plots", headers=AUTH, json=body)
+    assert r.status_code == 201, r.text
+    assert r.json()["params"]["color_by"] == "gamma"
