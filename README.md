@@ -1,8 +1,8 @@
 # Divisor Wave
 
-[📄 Divisor Wave Product Analysis of Prime and Composite Numbers](https://github.com/BlueberryMathematics/divisor-wave/blob/master/latex-divisor-wave-paper/legacy/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/legacy/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
 
-[📄 Divisor Wave Product Analysis of Prime and Composite Numbers (new version, in active development)](https://github.com/BlueberryMathematics/divisor-wave/blob/master/latex-divisor-wave-paper/new/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers (new version, in active development)](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/new/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
 
 A Tauri desktop app for plotting infinite-product functions over the complex plane and researching new ones. It replaces the Electron app in [divisor-wave](https://github.com/BlueberryMathematics/divisor-wave), and adds a formula lab where Unsloth and Claude agents propose, test and score new formulas, plus a paper library.
 
@@ -94,6 +94,8 @@ The shell, theming and component details from the template are in [docs/DEVELOPI
 
 ---
 
+The paper lives in [divisor-wave-paper](https://github.com/BlueberryMathematics/divisor-wave-paper).
+
 ## License
 
-Private for now. Planned for release under Apache 2.0 once it's organized.
+Apache 2.0, see [LICENSE](LICENSE).
