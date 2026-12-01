@@ -112,6 +112,11 @@ def _lab_db() -> Path | None:
     return p if p.exists() else None
 
 
+# Pinned, so formulas tester adds later don't change what this checks; ids missing from a mirror are skipped.
+# 1475 has an inner bound that uses the outer index (k up to 2n).
+LAB_IDS = (*range(25, 1476, 25), 1399, 1410, 1411)
+
+
 @pytest.mark.skipif(_lab_db() is None, reason="no lab mirror on this machine")
 def test_lab_formulas_round_trip():
     """Every lab formula with a usable IR, read from the local mirror (no lab data in the repo)."""
@@ -123,7 +128,7 @@ def test_lab_formulas_round_trip():
         dict(r)
         for r in con.execute(
             "SELECT id, name, latex, sympy, defaults FROM formulas "
-            "WHERE kind != 'sequence' AND (id IN (1399, 1410, 1411) OR id % 25 = 0)"
+            f"WHERE id IN ({','.join(map(str, LAB_IDS))})"
         )
     ]
     tried = 0
