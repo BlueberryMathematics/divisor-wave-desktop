@@ -17,7 +17,7 @@ from pathlib import Path
 from . import checks
 
 SEED = Path(__file__).parent / "seed" / "identities.json"
-ORIGINS = ("paper", "classical", "generated", "oeis", "mine")
+ORIGINS = ("paper", "classical", "generated", "derived", "oeis", "mine")
 STATUSES = ("verified", "failed", "unverified", "definition")
 
 SCHEMA = """
@@ -41,11 +41,22 @@ CREATE TABLE IF NOT EXISTS identities (
   status TEXT DEFAULT 'unverified',
   max_error REAL,
   verified TEXT,
+  derivation_json TEXT,
+  provenance_json TEXT,
+  duplicate_of TEXT,
+  family TEXT DEFAULT '',
   created TEXT,
   updated TEXT);
 """
 
-JSON_FIELDS = {"tags": "tags", "check": "check_json", "sympy": "sympy_json", "match": "match_json"}
+JSON_FIELDS = {
+    "tags": "tags",
+    "check": "check_json",
+    "sympy": "sympy_json",
+    "match": "match_json",
+    "derivation": "derivation_json",
+    "provenance": "provenance_json",
+}
 PLAIN = (
     "id",
     "name",
@@ -59,6 +70,8 @@ PLAIN = (
     "conditions",
     "kind",
     "notes",
+    "duplicate_of",
+    "family",
 )
 
 
@@ -86,6 +99,7 @@ def _row_to_item(row: sqlite3.Row) -> dict:
     d = {k: row[k] for k in PLAIN}
     for k, col in JSON_FIELDS.items():
         d[k] = json.loads(row[col]) if row[col] else ([] if k in ("tags", "match") else None)
+    d = {k: v for k, v in d.items() if v is not None or k in ("page", "tex_line", "check")}
     d |= {"status": row["status"], "max_error": row["max_error"], "verified": row["verified"]}
     return d
 
@@ -110,38 +124,28 @@ def upsert(db: Path, item: dict, *, verify: bool = True) -> dict:
     item.setdefault("kind", "identity")
     verdict = evaluate(item) if verify else {"status": "unverified", "max_error": None}
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    values = {k: item.get(k) for k in PLAIN} | {
+        "name": item.get("name", ""),
+        "origin": item.get("origin") or "generated",
+        "kind": item["kind"],
+        "family": item.get("family") or "",
+        "status": verdict["status"],
+        "max_error": verdict["max_error"],
+        "verified": now,
+        "updated": now,
+    }
+    for k, col in JSON_FIELDS.items():
+        v = item.get(k)
+        values[col] = json.dumps(v or []) if k in ("tags", "match") else (json.dumps(v) if v else None)
     con = sqlite3.connect(db)
     try:
         con.executescript(SCHEMA)
         prev = con.execute("SELECT created FROM identities WHERE id = ?", (item["id"],)).fetchone()
+        values["created"] = prev[0] if prev else now
+        cols = ", ".join(values)
         con.execute(
-            "INSERT OR REPLACE INTO identities (id, name, lhs, rhs, origin, ref, section, page, tex_line, "
-            "conditions, kind, tags, check_json, sympy_json, match_json, notes, status, max_error, verified, "
-            "created, updated) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                item["id"],
-                item.get("name", ""),
-                item.get("lhs", ""),
-                item.get("rhs", ""),
-                item.get("origin", "generated"),
-                item.get("ref", ""),
-                item.get("section", ""),
-                item.get("page"),
-                item.get("tex_line"),
-                item.get("conditions", ""),
-                item["kind"],
-                json.dumps(item.get("tags") or []),
-                json.dumps(item.get("check")) if item.get("check") else None,
-                json.dumps(item.get("sympy")) if item.get("sympy") else None,
-                json.dumps(item.get("match") or []),
-                item.get("notes", ""),
-                verdict["status"],
-                verdict["max_error"],
-                now,
-                prev[0] if prev else now,
-                now,
-            ),
+            f"INSERT OR REPLACE INTO identities ({cols}) VALUES ({', '.join('?' * len(values))})",  # noqa: S608
+            tuple(values.values()),
         )
         con.commit()
     finally:
@@ -201,11 +205,29 @@ def fill(items: list[dict], cache: Cache) -> int:
     return len(todo)
 
 
-def all_items(db: Path, cache: Cache) -> list[dict]:
-    """Seed plus the shared table (the table wins), with this machine's check results where it has them."""
-    by_id = {
-        i["id"]: i | {"status": None, "max_error": None, "verified": None, "shared": False} for i in seed()
-    }
+class Local:
+    """Identities kept on this machine and queued for the writer, shown until the shared table has them."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        try:
+            self.items: dict[str, dict] = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.items = {}
+
+    def add(self, items: list[dict]) -> None:
+        for i in items:
+            self.items[i["id"]] = i
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.items, indent=1), encoding="utf-8")
+
+
+def all_items(db: Path, cache: Cache, local: Local | None = None) -> list[dict]:
+    """Seed, then this machine's queued ones, then the shared table (which wins), with local check results."""
+    blank = {"status": None, "max_error": None, "verified": None, "shared": False}
+    by_id = {i["id"]: i | blank for i in seed()}
+    for i in local.items.values() if local else []:
+        by_id[i["id"]] = i | blank | {"queued": True}
     for r in rows(db):
         by_id[r["id"]] = r | {"shared": True}
     out = []

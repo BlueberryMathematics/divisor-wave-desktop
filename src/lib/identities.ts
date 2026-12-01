@@ -2,10 +2,17 @@ import { api } from "@/lib/backend";
 
 /** Mirrors `/api/identities` in backend/src/app_backend/identities_api.py. */
 export type IdentityStatus = "verified" | "failed" | "unverified" | "definition";
-export type IdentityOrigin = "paper" | "classical" | "generated" | "oeis" | "mine";
+export type IdentityOrigin = "paper" | "classical" | "generated" | "derived" | "oeis" | "mine";
 
 export const STATUSES: IdentityStatus[] = ["verified", "failed", "unverified", "definition"];
-export const IDENTITY_ORIGINS: IdentityOrigin[] = ["paper", "classical", "generated", "oeis", "mine"];
+export const IDENTITY_ORIGINS: IdentityOrigin[] = [
+  "paper",
+  "classical",
+  "generated",
+  "derived",
+  "oeis",
+  "mine",
+];
 
 export interface Identity {
   id: string;
@@ -26,6 +33,11 @@ export interface Identity {
   max_error: number | null;
   verified: string | null;
   shared: boolean;
+  queued?: boolean;
+  derivation?: Derivation | null;
+  provenance?: Record<string, unknown> | null;
+  duplicate_of?: string | null;
+  family?: string;
 }
 
 export interface IdentityList {
@@ -110,4 +122,80 @@ export function fmtError(e: number | null | undefined): string {
 /** Plot-ready text: drops `\left`/`\right` sizing and a leading `name(z) =` so Custom plotting gets an expression. */
 export function plottable(tex: string): string {
   return tex.replace(/\\left|\\right/g, "").trim();
+}
+
+export interface Derivation {
+  op: string;
+  args: Record<string, string>;
+  parents: (string | Derivation)[];
+}
+
+export interface Operation {
+  name: string;
+  label: string;
+  arity: 1 | 2;
+  help: string;
+}
+
+export interface Candidate
+  extends Omit<Identity, "status" | "page" | "tex_line" | "section" | "ref" | "shared"> {
+  check: Record<string, unknown>;
+  derivation: Derivation;
+  status: "verified";
+  depth: number;
+}
+
+export interface DeriveStats {
+  tried: number;
+  kept: number;
+  failed: number;
+  error: number;
+  trivial: number;
+  duplicate: number;
+  too_big: number;
+  seconds: number;
+}
+
+export interface DeriveResult {
+  candidates: Candidate[];
+  stats: DeriveStats;
+  out_of_time: boolean;
+}
+
+export interface DeriveRequest {
+  seeds: string[];
+  ops: string[];
+  depth?: number;
+  limit?: number;
+  budget?: number;
+}
+
+export const derivations = {
+  ops: () => api<Operation[]>("/api/identities/ops"),
+  run: (req: DeriveRequest) =>
+    api<DeriveResult>("/api/identities/derive", { method: "POST", body: JSON.stringify(req) }),
+  keep: (items: Candidate[]) =>
+    api<{ kept: string[]; rejected: { id: string; reason: string }[]; shared: boolean }>(
+      "/api/identities/keep",
+      {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      },
+    ),
+};
+
+/** One line per derivation: `subst(z→2z) · weierstrass-sin`, nested parents in brackets. */
+export function describeDerivation(d: Derivation | string): string {
+  if (typeof d === "string") return d;
+  const args = Object.entries(d.args)
+    .map(([k, v]) => (k === "to" ? `→${v}` : k === "at" ? `=${v}` : ""))
+    .join("");
+  const parents = d.parents.map((p) => (typeof p === "string" ? p : `[${describeDerivation(p)}]`)).join(", ");
+  return `${d.op}${args} · ${parents}`;
+}
+
+/** Every seed id a derivation tree bottoms out at. */
+export function derivationRoots(d: Derivation | string): string[] {
+  if (typeof d === "string") return [d];
+  return [...new Set(d.parents.flatMap(derivationRoots))];
 }

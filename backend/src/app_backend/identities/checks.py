@@ -158,6 +158,7 @@ NAMES: dict[str, object] = {
     "fsum": mp.fsum,
     "fprod": mp.fprod,
     "quad": mp.quad,
+    "diff": mp.diff,
     "floor": mp.floor,
     "tau": _tau,
     "isprime": _isprime,

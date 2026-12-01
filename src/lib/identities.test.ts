@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBackend } from "./backend";
-import { fmtError, identities, plottable, statusTone } from "./identities";
+import {
+  derivationRoots,
+  describeDerivation,
+  fmtError,
+  identities,
+  plottable,
+  statusTone,
+} from "./identities";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,5 +39,22 @@ describe("identities", () => {
     await identities.list({ q: "gamma", status: "failed", tag: "sine product" });
     const url = String((fetch.mock.calls[0] as unknown as [string])[0]);
     expect(url).toContain("/api/identities?q=gamma&tag=sine+product&status_=failed");
+  });
+});
+
+describe("derivations", () => {
+  const tree = {
+    op: "log",
+    args: {},
+    parents: [{ op: "subst", args: { var: "z", to: "2z" }, parents: ["weierstrass-sin"] }],
+  };
+  it("describes a tree in one line", () => {
+    expect(describeDerivation(tree)).toBe("log · [subst→2z · weierstrass-sin]");
+  });
+  it("finds the roots", () => {
+    expect(derivationRoots({ op: "mul", args: {}, parents: [tree, "reflection"] })).toEqual([
+      "weierstrass-sin",
+      "reflection",
+    ]);
   });
 });

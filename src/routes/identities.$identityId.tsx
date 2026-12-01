@@ -11,6 +11,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { useBackend } from "@/lib/backend";
 import {
   type CheckLine,
+  derivationRoots,
+  describeDerivation,
   fmtError,
   type IdentityDetail,
   identities,
@@ -109,6 +111,29 @@ function IdentityPage() {
               </div>
             </CardBody>
           </Card>
+
+          {item.derivation && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Derived from</CardTitle>
+              </CardHeader>
+              <CardBody className="flex flex-col gap-2">
+                <p className="font-mono text-xs text-ink-muted">{describeDerivation(item.derivation)}</p>
+                <div className="flex flex-wrap gap-2">
+                  {derivationRoots(item.derivation).map((id) => (
+                    <Link
+                      key={id}
+                      to="/identities/$identityId"
+                      params={{ identityId: id }}
+                      className="text-sm text-accent hover:underline"
+                    >
+                      {id}
+                    </Link>
+                  ))}
+                </div>
+              </CardBody>
+            </Card>
+          )}
 
           {item.kind !== "definition" && (
             <Card>
