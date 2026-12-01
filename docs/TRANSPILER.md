@@ -32,9 +32,9 @@ parameter.
 | SymPy source | debugging, agents, notebooks | `sympy.sympify` | `sympy.srepr` / `str` | now (free) |
 | pseudolang | a plain notation people and small models can read and write without LaTeX | own parser | own printer | now (new, defined in `pseudolang.md`) |
 | Lean 4 / Mathlib | definitions and statements, later proofs | own parser for the subset we print | own printer with type inference | now, syntactic only |
-| Mathematica | OEIS `%t` programs, Wolfram-sourced papers | `sympy.parsing.mathematica` plus a name map (`Floor`, `Product` bounds) | own printer (SymPy's has no `Product`) | later |
-| Maple | OEIS `%p` programs (the most common program in old entries) | none exists; a parser for the expression subset (`mul`, `add`, `floor`, `GAMMA`, `seq`) | SymPy's `maple_code`, plus `mul`/`add` | later |
-| PARI/GP | OEIS `(PARI)` programs, the most common modern one | own parser for `prod`, `sum`, `isprime`, `numdiv`, `for` loops | own printer | later |
+| Mathematica | OEIS `%t` programs, Wolfram-sourced papers | own reader: `Product[f, {k, a, b}]`, implicit multiplication, `If`, `Piecewise`, `Log[b, x]`, `DivisorSigma`, `EulerPhi`, `MoebiusMu`, `PrimePi`, `Prime` | own printer | done, expression level |
+| Maple | OEIS `%p` programs (the most common program in old entries) | own reader: `mul`/`product`, `add`/`sum`, `piecewise`, `GAMMA`, `lnGAMMA`, `numtheory[tau/sigma/phi/mobius/pi]` with or without the prefix, `ithprime`, `a := n -> ...` | own printer | done, expression level |
+| PARI/GP | OEIS `(PARI)` programs, the most common modern one | own reader: `prod(k = a, b, f)`, `sum`, `if`, `lngamma`, `numdiv`, `sigma`, `eulerphi`, `moebius`, `primepi`, `prime`, `a(n) = ...` | own printer (rewrites `sec`/`csc` it lacks) | done, expression level |
 | Lisp (S-expressions) | an exact, unambiguous dump of the IR tree; Maxima speaks it | trivial reader | trivial printer | later, cheap |
 | C++ | fast native evaluation if NumPy gets too slow | none needed | SymPy's `cxxcode` (no `Product`/`Sum`: needs loop emission) | later |
 | Cython | same reason as C++, staying in Python | none needed | loops over the NumPy source | later |
@@ -89,9 +89,20 @@ too machine-shaped, and it round-trips through the IR like the rest.
 - Lean 4, syntactic: Leo asked for it, the printer is cheap, and it fixes the notation before proofs.
 - Round-trip tests on the catalog and lab formulas, numeric equivalence.
 
+**Done since** (the second round): PARI/GP, Maple and Mathematica readers and printers at expression
+level, with the number-theory functions OEIS programs use (τ, σ_k, φ, μ, π(n), the n-th prime). They
+carry through pseudolang (`tau`, `sigma`, `phi`, `mobius`, `primepi`, `prime`), Python (SymPy's
+functions) and Lean (`ArithmeticFunction.sigma`, `Nat.totient`, `ArithmeticFunction.moebius`,
+`Nat.primeCounting`, `Nat.nth Nat.Prime`). A formula in `n` with no `z` prints as a sequence: Python
+`def f(n)`, Lean `def f (n : ℕ) : ℤ` with ℕ-valued functions cast to ℤ so subtraction isn't truncated.
+Tested by writing the same sequences in all four OEIS-facing languages and comparing exact values.
+
 **Later**
 - Lean checking with a Mathlib toolchain, once there's something to prove.
-- PARI and Maple parsers, then Mathematica: the gate for pulling OEIS programs into the lab.
+- Statement-level OEIS programs: `for` loops, `vector(...)`, `Table[...]`, `seq(...)`, `isprime` tests,
+  and fetching an entry's `%p`/`%t`/`(PARI)` lines straight into the lab.
+- LaTeX for the number-theory functions (`\tau(n)`, `\sigma_k(n)`, `\varphi(n)`, `\mu(n)`): `\pi(n)` collides
+  with the constant, so it needs a rule for when a Greek letter is a function.
 - arXiv LaTeX with macro expansion, feeding the Papers tab.
 - Lisp/S-expression dump (cheap, good for debugging the IR).
 - C++/Cython loop emission, only if NumPy rendering becomes the bottleneck.

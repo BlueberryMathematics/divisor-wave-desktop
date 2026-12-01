@@ -49,6 +49,7 @@ RELS = {
 
 class InfixPrinter:
     pow_op = "^"
+    rels = RELS
     funcs = FUNCS
     consts = {
         sp.pi: "pi",
@@ -120,7 +121,7 @@ class InfixPrinter:
         if isinstance(e, sp.Piecewise):
             return self.piecewise(e)
         if type(e) in RELS:
-            return f"{self.wrap(e.lhs, ADD)} {RELS[type(e)]} {self.wrap(e.rhs, ADD)}", REL
+            return f"{self.wrap(e.lhs, ADD)} {self.rels[type(e)]} {self.wrap(e.rhs, ADD)}", REL
         if isinstance(e, sp.And):
             return f" {self.logic('and')} ".join(self.wrap(a, NOT) for a in e.args), AND
         if isinstance(e, sp.Or):

@@ -46,7 +46,21 @@ FUNCS = {
     "binomial": sp.binomial,
     "min": sp.Min,
     "max": sp.Max,
+    "tau": lambda n: _nt("tau")(n),
+    "sigma": lambda n, k=1: _nt("divisor_sigma")(n, k),
+    "phi": lambda n: _nt("totient")(n),
+    "mobius": lambda n: _nt("mobius")(n),
+    "primepi": lambda n: _nt("primepi")(n),
+    "prime": lambda n: _nt("prime")(n),
 }
+
+
+def _nt(name):
+    from .calls import NT
+
+    return NT[name]
+
+
 CONSTS = {
     "pi": sp.pi,
     "e": sp.E,
@@ -249,6 +263,25 @@ class Parser:
 class Printer(InfixPrinter):
     def abs_(self, s):
         return f"|{s}|"
+
+    def p(self, e):
+        nt = _nt_print(e, self)
+        return nt if nt else super().p(e)
+
+
+def _nt_print(e, pr):
+    """tau(n), sigma(n, k), phi(n), mobius(n), primepi(n): the number-theory names, shared by printers."""
+    from sympy.functions.combinatorial.numbers import divisor_sigma, mobius, primepi, totient
+
+    from .printer import ATOM
+
+    if isinstance(e, divisor_sigma):
+        n, k = (pr.p(a)[0] for a in e.args)
+        return (pr.call("tau", [n]) if e.args[1] == 0 else pr.call("sigma", [n, k])), ATOM
+    for cls, name in ((totient, "phi"), (mobius, "mobius"), (primepi, "primepi")):
+        if isinstance(e, cls):
+            return pr.call(name, [pr.p(e.args[0])[0]]), ATOM
+    return None
 
 
 def parse(src: str) -> sp.Expr:
