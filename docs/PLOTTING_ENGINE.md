@@ -1,6 +1,7 @@
 # A plotting engine for Divisor Wave
 
-Research and design notes for replacing the matplotlib renderer with a GPU engine of our own.
+Research and design notes for a GPU engine of our own that sits next to matplotlib and outclasses it.
+matplotlib stays as a renderer the user can pick; the engine is a second, better one beside it.
 Measured numbers name the machine and commit; everything else is reading, and says so.
 
 ## What we do today
@@ -25,6 +26,21 @@ the M5 MacBook Pro at `9b089f8`: 0.1 s at step 0.15 (8k points), 0.2 s at 0.05 (
 4. **Resolution is bounded by the grid.** A pole's wall is only as sharp as the step, and a finer step
    costs CPU time and PNG size on every change.
 5. **Two renderers already.** The Green's theorem tab had to reach for Plotly to be interactive.
+
+## Two renderers, one request
+
+- Both renderers take the same plot request (function or formula, region, resolution, scale, colormap,
+  view) and the same formulas from the library, the lab and the transpiler. A `renderer` field
+  (`"matplotlib"` or `"gpu"`) picks one per plot; the Plot page offers both, and the gallery records which made each image.
+- matplotlib keeps what it's good at: a familiar static look, and a reference the GPU output is checked against.
+- The GPU engine has to beat it, not match it, on four axes:
+
+| axis | matplotlib today | target for the engine |
+|---|---|---|
+| interactivity | a new PNG per rotate or slider move | 60 fps orbit, zoom and parameter sliders, no server round trip |
+| speed | 0.55 s of NumPy alone for 1.15M points, and a 400k-point draw cap | milliseconds per million points on the GPU |
+| quality | painter's-algorithm 3D, flat shading, fixed grid | depth buffer, lighting, MSAA, per-pixel evaluation, contours and rings on the surface |
+| dynamic range | float64 overflow at poles, Γ fold-back, spike clipping | log-domain evaluation, domain coloring, log and soft-cap scales without clipping |
 
 ## What a better engine needs
 
@@ -153,7 +169,7 @@ flowchart LR
 | 0 (this branch) | prototype in `engine/web/`: function 2 evaluated in a WGSL compute shader in the log domain, a depth-buffered 3D surface with orbit, and per-pixel domain coloring; matplotlib's render of the same region beside it | it runs in a WebGPU browser and the shape matches the matplotlib PNG |
 | 1 | WGSL shader library: complex arithmetic, ln\|·\|/arg accumulation, sin/cos/exp/log on complex, Γ and log-Γ (Lanczos), floor-bounded products and sums; tests that compare each library function against `compute.py` on a grid | the 32 library functions agree with NumPy within a stated tolerance |
 | 2 | WGSL emitter in the transpiler (`transpile(src, "latex", "wgsl")`), so lab formulas render on the GPU | lab formulas with products/sums render without hand-written shaders |
-| 3 | a GPU Plot view in the app beside the current one: surface, domain coloring, contours, Green's rings; coarse-while-dragging LOD | Leo can rotate #296 at 60 fps on the Mac and on tester |
+| 3 | a `renderer` choice on the Plot page (matplotlib or GPU) over the same request: surface, domain coloring, contours, Green's rings; coarse-while-dragging LOD | the same plot request renders in both, side by side, and Leo can rotate #296 at 60 fps on the Mac and on tester |
 | 4 | `engine/` Rust crate: headless PNG at any size, SVG/PDF axes, PyO3 module for the backend and lab-runner | paper figures and lab thumbnails come from the engine |
 | 5 | Linux fallback (WebGL2 path) and, if needed, a native wgpu layer under the webview | all three OSes interactive |
 
