@@ -2,7 +2,7 @@
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -163,6 +163,22 @@ def divisor_router(settings: Settings) -> APIRouter:
             return Response(surface_bytes(req, name, formula), media_type="application/octet-stream")
         except Exception as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Grid failed: {exc}") from exc
+
+    @api.post("/plots/snapshot", status_code=status.HTTP_201_CREATED)
+    async def save_snapshot(
+        params: str = Form(...),
+        file: UploadFile = File(...),  # noqa: B008
+    ) -> Plot:
+        """A PNG the GPU renderer exported, filed in the gallery like a matplotlib render."""
+        try:
+            req = PlotRequest.model_validate_json(params).model_copy(update={"renderer": "gpu"})
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        png = await file.read()
+        if not png.startswith(b"\x89PNG"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Not a PNG")
+        name, _, latex = resolve(req.function, req.latex)
+        return plots.add(png, name, req.model_copy(update={"latex": latex}))
 
     @api.post("/green")
     def green_theorem(req: green.GreenRequest) -> dict:

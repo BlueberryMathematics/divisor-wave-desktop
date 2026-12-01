@@ -32,7 +32,7 @@ def test_grid_is_the_same_surface_matplotlib_draws(client):
     _, _, W, _, title = surface(PlotRequest(function="2", normalize=True, **SMALL), "x")
     assert (head["ny"], head["nx"]) == W.shape and data.size == W.size
     np.testing.assert_allclose(data.reshape(W.shape), W.astype(np.float32), rtol=1e-6)
-    assert len(head["lut"]) == 256 * 3 and head["z"][1] == pytest.approx(float(W.max()), rel=1e-6)
+    assert len(head["luts"]["jet"]) == 256 * 3 and head["z"][1] == pytest.approx(float(W.max()), rel=1e-6)
 
 
 def test_grid_carries_gamma_colors_and_custom_latex(client):
@@ -46,3 +46,19 @@ def test_grid_carries_gamma_colors_and_custom_latex(client):
 
 def test_unknown_function_is_404(client):
     assert client.post("/api/grid", headers=AUTH, json={"function": "nope", **SMALL}).status_code == 404
+
+
+def test_snapshot_files_a_gpu_png_in_the_gallery(client):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    params = json.dumps({"function": "2", **SMALL})
+
+    def snap(data):
+        form = {"params": params}
+        return client.post("/api/plots/snapshot", headers=AUTH, data=form, files={"file": ("a.png", data)})
+
+    r = snap(png)
+    assert r.status_code == 201, r.text
+    plot = r.json()
+    assert plot["params"]["renderer"] == "gpu"
+    assert client.get(f"/api/plots/{plot['id']}/image", headers=AUTH).content == png
+    assert snap(b"x").status_code == 422

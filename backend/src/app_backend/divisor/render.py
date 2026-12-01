@@ -2,7 +2,7 @@
 
 import io
 import json
-from typing import Literal
+from typing import Literal, get_args
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -50,6 +50,7 @@ FUNCTION_NAMES: dict[str, str] = {
 }
 
 Colormap = Literal["prism", "jet", "plasma", "viridis", "magma"]
+COLORMAPS = get_args(Colormap)
 
 # Each point is one Python call on the scalar fallback path, so cap the grid size.
 MAX_POINTS = 400_000
@@ -66,6 +67,8 @@ class PlotRequest(BaseModel):
     # (W / Γ(W)) peaks near W ≈ 1.5 and folds large values back to 0.
     scale: Literal["auto", "log", "soft"] = "auto"
     colormap: Colormap = "viridis"
+    # Which renderer drew it: matplotlib here, or the GPU renderer in the app (saved via /plots/snapshot).
+    renderer: Literal["matplotlib", "gpu"] = "matplotlib"
     resolution: float = Field(default=0.15, gt=0, le=5)
     xmin: float = 2.0
     xmax: float = 20.0
@@ -188,7 +191,8 @@ def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> b
     (and G after it when present), row-major ny x nx."""
     X, Y, W, G, title = surface(req, name, formula)
     W = np.nan_to_num(W.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
-    lut = (plt.get_cmap(req.colormap)(np.linspace(0, 1, 256))[:, :3] * 255).round().astype(int)
+    ramp = np.linspace(0, 1, 256)
+    luts = {c: (plt.get_cmap(c)(ramp)[:, :3] * 255).round().astype(int).ravel().tolist() for c in COLORMAPS}
     head = {
         "nx": int(X.shape[1]),
         "ny": int(X.shape[0]),
@@ -198,7 +202,7 @@ def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> b
         "title": title,
         "gamma": G is not None,
         "log": req.scale == "log",
-        "lut": lut.ravel().tolist(),
+        "luts": luts,
     }
     body = W.tobytes()
     if G is not None:
