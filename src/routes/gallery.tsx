@@ -6,7 +6,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/backend";
-import { type Plot, useApi, usePlotImage } from "@/lib/divisor";
+import { type Plot, useApi, usePlotImage, viewSummary } from "@/lib/divisor";
 import { usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/gallery")({ component: Gallery });
@@ -72,7 +72,7 @@ function PlotCard({ plot, onOpen, onDelete }: { plot: Plot; onOpen: () => void; 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{plot.title}</div>
           <div className="text-xs text-ink-muted">
-            {p.mode.toUpperCase()} · Re [{p.xmin}, {p.xmax}] · Im [{p.ymin}, {p.ymax}] ·{" "}
+            {p.mode.toUpperCase()} · {viewSummary(p)} · Re [{p.xmin}, {p.xmax}] · Im [{p.ymin}, {p.ymax}] ·{" "}
             {new Date(plot.created).toLocaleString()}
           </div>
         </div>

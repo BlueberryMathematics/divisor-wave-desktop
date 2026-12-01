@@ -62,6 +62,21 @@ describe("plot picker", () => {
     });
   });
 
+  it("restores scale, height and lighting from a gallery plot, and defaults them on older plots", () => {
+    usePlot
+      .getState()
+      .load({ ...DEFAULT_PARAMS, scale: "soft", normalize: false, height: 3, lighting: true }, "p3");
+    expect(usePlot.getState().params).toMatchObject({ scale: "soft", height: 3, lighting: true });
+    const { scale, height, lighting, color_by, ...old } = DEFAULT_PARAMS;
+    usePlot.getState().load({ ...old, normalize: true } as typeof DEFAULT_PARAMS, "p4");
+    expect(usePlot.getState().params).toMatchObject({
+      scale: "auto",
+      height: 1,
+      lighting: false,
+      color_by: "height",
+    });
+  });
+
   it("reset keeps the picked function", () => {
     usePlot.getState().pick({ source: "custom", custom: "z" });
     usePlot.getState().set({ resolution: 1 });

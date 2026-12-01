@@ -189,3 +189,28 @@ def test_lighting_renders_on_gamma_surface(client):
     r = client.post("/api/plots", headers=AUTH, json=body)
     assert r.status_code == 201, r.text
     assert r.json()["params"]["lighting"] is True
+
+
+def test_gallery_keeps_view_settings(client):
+    body = {**SMALL, "mode": "3d", "function": "2", "scale": "soft", "height": 3, "lighting": True}
+    made = client.post("/api/plots", headers=AUTH, json=body).json()
+    saved = next(p for p in client.get("/api/plots", headers=AUTH).json() if p["id"] == made["id"])
+    assert saved["params"] | body == saved["params"]
+
+
+def test_older_saved_plots_load_with_view_defaults(tmp_path):
+    import json
+
+    from app_backend.library import PlotStore
+
+    store = PlotStore(tmp_path)
+    from app_backend.divisor.render import PlotRequest
+
+    plot = store.add(b"png", "old", PlotRequest(function="2"))
+    side = tmp_path / f"{plot.id}.json"
+    data = json.loads(side.read_text())
+    for k in ("scale", "height", "lighting", "color_by"):
+        data["params"].pop(k)
+    side.write_text(json.dumps(data))
+    loaded = next(p for p in PlotStore(tmp_path).all() if p.id == plot.id)
+    assert (loaded.params.scale, loaded.params.height, loaded.params.lighting) == ("auto", 1.0, False)
