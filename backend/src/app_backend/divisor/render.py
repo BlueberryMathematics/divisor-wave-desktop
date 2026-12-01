@@ -1,6 +1,7 @@
 """Renders a function's surface over a region of the complex plane to PNG."""
 
 import io
+import json
 from typing import Literal
 
 import matplotlib.pyplot as plt
@@ -162,8 +163,9 @@ def _grid(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, 
     )
 
 
-def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
-    """`formula` is a spec from expr.custom_spec / lab_spec; without one, `req.function` is a library id."""
+def surface(req: PlotRequest, name: str, formula: dict | None = None):
+    """The grid both renderers draw: (X, Y, W, G or None, title). `formula` is a spec from expr.custom_spec /
+    lab_spec; without one, `req.function` is a library id."""
     X, Y = np.meshgrid(
         np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
     )
@@ -177,8 +179,38 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
         W, clipped = np.where(np.isfinite(W), W, np.max(W[np.isfinite(W)], initial=0)), None
     else:
         W, clipped = clip_spikes(W)
-    cmap = plt.get_cmap(req.colormap)
     title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
+    return X, Y, W, G, title
+
+
+def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    """The grid for the GPU renderer: a little-endian u32 header length, a JSON header, then float32 W
+    (and G after it when present), row-major ny x nx."""
+    X, Y, W, G, title = surface(req, name, formula)
+    W = np.nan_to_num(W.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    lut = (plt.get_cmap(req.colormap)(np.linspace(0, 1, 256))[:, :3] * 255).round().astype(int)
+    head = {
+        "nx": int(X.shape[1]),
+        "ny": int(X.shape[0]),
+        "x": [float(X[0, 0]), float(X[0, -1])],
+        "y": [float(Y[0, 0]), float(Y[-1, 0])],
+        "z": [float(W.min()), float(W.max())],
+        "title": title,
+        "gamma": G is not None,
+        "log": req.scale == "log",
+        "lut": lut.ravel().tolist(),
+    }
+    body = W.tobytes()
+    if G is not None:
+        body += np.nan_to_num(G.astype(np.float32)).tobytes()
+    raw = json.dumps(head).encode()
+    raw += b" " * (-(len(raw) + 4) % 4)  # keep the floats 4-byte aligned
+    return len(raw).to_bytes(4, "little") + raw + body
+
+
+def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    X, Y, W, G, title = surface(req, name, formula)
+    cmap = plt.get_cmap(req.colormap)
 
     with plt.style.context("dark_background"):
         if req.mode == "2d":

@@ -3,12 +3,12 @@
 import asyncio
 
 from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from .divisor import compute, expr, green
 from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
-from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients
+from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients, surface_bytes
 from .divisor.render_proc import Renderer, RenderStopped
 from .lab.config import load as load_lab_config
 from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
@@ -154,6 +154,15 @@ def divisor_router(settings: Settings) -> APIRouter:
             except Exception as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Render failed: {exc}") from exc
         return plots.add(png, name, req)
+
+    @api.post("/grid")
+    def plot_grid(req: PlotRequest) -> Response:
+        """The same surface a matplotlib render draws, as raw floats for the GPU renderer."""
+        name, formula, _ = resolve(req.function, req.latex)
+        try:
+            return Response(surface_bytes(req, name, formula), media_type="application/octet-stream")
+        except Exception as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Grid failed: {exc}") from exc
 
     @api.post("/green")
     def green_theorem(req: green.GreenRequest) -> dict:
