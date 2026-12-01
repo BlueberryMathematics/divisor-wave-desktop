@@ -28,7 +28,11 @@ import {
 } from "@/lib/transpile";
 import { usePlot } from "@/stores/plot";
 
-export const Route = createFileRoute("/transpile")({ component: TranspilePage });
+export const Route = createFileRoute("/transpile")({
+  component: TranspilePage,
+  validateSearch: (s: Record<string, unknown>): { src?: string } =>
+    typeof s.src === "string" && s.src ? { src: s.src } : {},
+});
 
 function LangPicker(props: {
   value: string;
@@ -60,7 +64,8 @@ function TranspilePage() {
   const [langs, setLangs] = useState<Language[]>([]);
   const [from, setFrom] = useState("latex");
   const [to, setTo] = useState("pseudolang");
-  const [src, setSrc] = useState<string>(EXAMPLES.latex ?? "");
+  const incoming = Route.useSearch().src;
+  const [src, setSrc] = useState<string>(incoming ?? EXAMPLES.latex ?? "");
   const [result, setResult] = useState<TranspileResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

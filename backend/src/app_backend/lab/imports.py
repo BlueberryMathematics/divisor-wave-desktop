@@ -4,10 +4,12 @@ A machine that isn't the writer can't change lab.sql, so it queues a batch in th
 (imports/<machine>/<id>.json, one writer per file) and the writer ingests it on its next poll,
 recording imports/done/<id>.json. On the writer itself, ingest runs straight away.
 
-Batch: {"id", "machine", "created", "kind": "formulas" | "oeis", "origin", "ref", "items": [...]}
+Batch: {"id", "machine", "created", "kind": "formulas" | "oeis" | "identities", "origin", "ref",
+        "items": [...]}
   formulas item: {"latex", "name"?, "notes"?, "tags"?}
   oeis item:     {"anum", "name"?, "data"?, "formula"?, "keywords"?, "author"?, "mine"?, "latex"?}
                  (with "latex", the entry is also added as a formula of origin oeis, ref = anum)
+  identities item: an identity as in identities/seed/identities.json (re-checked when ingested)
 """
 
 import sqlite3
@@ -141,6 +143,14 @@ def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
                     fids = [r["id"]] if r["id"] else []
                 _upsert_oeis(db, item, fids)
                 results.append({"anum": item["anum"]})
+            elif batch.get("kind") == "identities":
+                from ..identities import store as identities
+
+                results.append(
+                    identities.upsert(
+                        db, item | {"origin": item.get("origin") or batch.get("origin", "generated")}
+                    )
+                )
             elif item.get("latex"):
                 results.append(
                     _add_formula(

@@ -1,0 +1,199 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Page } from "@/components/app-shell";
+import { Search } from "@/components/icons";
+import { Tex } from "@/components/tex";
+import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { useBackend } from "@/lib/backend";
+import { useDebounced } from "@/lib/debounce";
+import {
+  fmtError,
+  IDENTITY_ORIGINS,
+  type IdentityList,
+  identities,
+  STATUSES,
+  statusTone,
+} from "@/lib/identities";
+
+const ALL = "__all";
+
+interface IdentitiesSearch {
+  status?: string;
+  origin?: string;
+  tag?: string;
+}
+
+export const Route = createFileRoute("/identities/")({
+  component: IdentitiesPage,
+  validateSearch: (s: Record<string, unknown>): IdentitiesSearch => ({
+    ...(typeof s.status === "string" && s.status ? { status: s.status } : {}),
+    ...(typeof s.origin === "string" && s.origin ? { origin: s.origin } : {}),
+    ...(typeof s.tag === "string" && s.tag ? { tag: s.tag } : {}),
+  }),
+});
+
+function IdentitiesPage() {
+  const ready = useBackend((s) => s.status.state === "ready");
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const [q, setQ] = useState("");
+  const query = useDebounced(q);
+  const [data, setData] = useState<IdentityList | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof IdentitiesSearch) => (v: unknown) =>
+    void navigate({
+      search: (s) => ({ ...s, [k]: v === ALL || !v ? undefined : (v as string) }),
+      replace: true,
+    });
+
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    setLoading(true);
+    identities
+      .list({ q: query.trim() || undefined, status: search.status, origin: search.origin, tag: search.tag })
+      .then((d) => {
+        if (!live) return;
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => live && setError(String(e)))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [ready, query, search.status, search.origin, search.tag]);
+
+  const statusItems = useMemo(
+    () => ({ [ALL]: "Any status", ...Object.fromEntries(STATUSES.map((s) => [s, s])) }),
+    [],
+  );
+  const originItems = useMemo(
+    () => ({ [ALL]: "Any origin", ...Object.fromEntries(IDENTITY_ORIGINS.map((o) => [o, o])) }),
+    [],
+  );
+  const tagItems = useMemo(
+    () => ({ [ALL]: "Any tag", ...Object.fromEntries((data?.tags ?? []).map((t) => [t, t])) }),
+    [data?.tags],
+  );
+
+  return (
+    <Page
+      title="Identities"
+      description="Every identity in the paper plus the classical ones it leans on, each checked numerically with mpmath."
+    >
+      {data && (
+        <div className="flex flex-wrap gap-2 text-sm">
+          {STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => set("status")(search.status === s ? ALL : s)}
+              className="rounded-full"
+              aria-pressed={search.status === s}
+            >
+              <Badge tone={statusTone(s)} className={search.status === s ? "ring-2 ring-current" : undefined}>
+                {data.counts[s] ?? 0} {s}
+              </Badge>
+            </button>
+          ))}
+          <span className="text-ink-muted">of {data.total}</span>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-56 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ink-muted" />
+          <Input
+            size="sm"
+            className="pl-8"
+            placeholder="Search name, LaTeX, section, notes…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search identities"
+          />
+        </div>
+        <Select items={statusItems} value={search.status ?? ALL} onValueChange={set("status")}>
+          <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Status" />
+          <SelectContent>
+            {Object.entries(statusItems).map(([v, l]) => (
+              <SelectItem key={v} value={v}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select items={originItems} value={search.origin ?? ALL} onValueChange={set("origin")}>
+          <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Origin" />
+          <SelectContent>
+            {Object.entries(originItems).map(([v, l]) => (
+              <SelectItem key={v} value={v}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select items={tagItems} value={search.tag ?? ALL} onValueChange={set("tag")}>
+          <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Tag" />
+          <SelectContent>
+            {Object.entries(tagItems).map(([v, l]) => (
+              <SelectItem key={v} value={v}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {loading && <Spinner size="sm" />}
+      </div>
+
+      {error && <Callout tone="bad">{error}</Callout>}
+
+      <Card className="overflow-hidden">
+        {data && data.items.length === 0 ? (
+          <EmptyState className="m-4" title="No identities" description="Nothing matches these filters." />
+        ) : (
+          <ul className="divide-y">
+            {data?.items.map((i) => (
+              <li key={i.id}>
+                <Link
+                  to="/identities/$identityId"
+                  params={{ identityId: i.id }}
+                  className="flex flex-col gap-1.5 px-4 py-3 hover:bg-surface-sunken"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{i.name}</span>
+                    <Badge tone={statusTone(i.status)}>{i.status}</Badge>
+                    {i.status !== "definition" && i.max_error != null && (
+                      <span className="text-xs text-ink-muted tabular-nums">err {fmtError(i.max_error)}</span>
+                    )}
+                    <span className="ml-auto text-xs text-ink-muted">
+                      {i.origin}
+                      {i.page != null && ` · p. ${i.page_approx ? "~" : ""}${i.page}`}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <Tex>{`${i.lhs} ${i.kind === "definition" ? ":=" : "="} ${i.rhs}`}</Tex>
+                  </div>
+                  {i.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {i.tags.map((t) => (
+                        <Badge key={t}>{t}</Badge>
+                      ))}
+                    </div>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </Page>
+  );
+}

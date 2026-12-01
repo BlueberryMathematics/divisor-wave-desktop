@@ -7,6 +7,7 @@ import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
   Brain,
+  CheckCircle2,
   Code2,
   FileCode,
   FileSearch,
@@ -49,6 +50,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = 
   // /lab stays exact so it isn't lit up alongside /lab/formulas.
   { to: "/lab", label: "Lab", icon: Brain, exact: true },
   { to: "/lab/formulas", label: "Formulas", icon: FileSearch },
+  { to: "/identities", label: "Identities", icon: CheckCircle2 },
   { to: "/lab/oeis", label: "OEIS", icon: Globe },
   { to: "/papers", label: "Papers", icon: FileText },
   { to: "/green", label: "Green's theorem", icon: Sparkle },

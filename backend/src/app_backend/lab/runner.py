@@ -9,6 +9,7 @@ import time
 
 os.environ.setdefault("DIVISOR_LAB_WRITER", "1")
 
+from ..identities import store as identities  # noqa: E402
 from . import imports, origins, store  # noqa: E402
 from .config import load  # noqa: E402
 from .repo import LabRepo  # noqa: E402
@@ -33,6 +34,9 @@ def main(argv: list[str] | None = None) -> None:
         store.import_sql(repo.path / "lab.sql", cfg.main_db)
         print("db from lab.sql:", store.counts(cfg.main_db), flush=True)
     origins.ensure(cfg.main_db)
+    if n := identities.ensure(cfg.main_db):
+        print(f"added {n} seed identities", flush=True)
+        runs.publish_db(f"{cfg.machine}: {n} seed identities")
     # a run that was going when the machine stopped is over
     for r in runs.all():
         if r.state == "running" and r.machine == cfg.machine and not runs.active():

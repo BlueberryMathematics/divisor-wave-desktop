@@ -1,0 +1,2217 @@
+{
+ "version": 1,
+ "source": "divisor-wave-paper @ a47895c + classical",
+ "identities": [
+  {
+   "id": "riemann-sum-integral",
+   "name": "Sum integral as a Riemann limit",
+   "lhs": "\\int_a^b f(x)\\,dx",
+   "rhs": "\\lim_{n\\to\\infty}\\sum_{k=1}^{n} f(x_k)\\,\\Delta x_k",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 145)",
+   "section": "I. Sum-product duality",
+   "tex_line": 145,
+   "tags": [
+    "sum integral",
+    "duality"
+   ],
+   "conditions": "",
+   "kind": "definition",
+   "check": null,
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 5
+  },
+  {
+   "id": "identity-2-product-integral",
+   "name": "Identity 2: product integral as a limit",
+   "lhs": "\\prod\\!\\!\\!\\!\\int_a^b [f(x)]^{dx}",
+   "rhs": "\\lim_{n\\to\\infty}\\prod_{k=1}^{n} f(x_k)^{\\Delta x_k}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 150)",
+   "section": "I. Sum-product duality",
+   "tex_line": 150,
+   "tags": [
+    "product integral",
+    "duality"
+   ],
+   "conditions": "f > 0 on [a, b]",
+   "kind": "identity",
+   "check": {
+    "lhs": "riemann_prodint(lambda t: 1 + t*t, 0, 2, 20000)",
+    "rhs": "exp(quad(lambda t: log(1 + t*t), [0, 2]))",
+    "tol": 1e-07
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 5
+  },
+  {
+   "id": "identity-3",
+   "name": "Identity 3: product integral = exp of the log integral",
+   "lhs": "\\prod\\!\\!\\!\\!\\int_a^b [f(x)]^{dx}",
+   "rhs": "e^{\\int_a^b \\ln f(x)\\,dx}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 155)",
+   "section": "I. Sum-product duality",
+   "tex_line": 155,
+   "tags": [
+    "product integral",
+    "duality"
+   ],
+   "conditions": "f > 0 on [a, b]",
+   "kind": "identity",
+   "check": {
+    "lhs": "riemann_prodint(lambda t: 2 + sin(t), 0, 3, 20000)",
+    "rhs": "exp(quad(lambda t: log(2 + sin(t)), [0, 3]))",
+    "tol": 1e-07
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 5
+  },
+  {
+   "id": "identity-4",
+   "name": "Identity 4: log of a product is the sum of logs",
+   "lhs": "\\ln\\prod_{x=a}^{b} f(x)",
+   "rhs": "\\sum_{x=a}^{b} \\ln f(x)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 160)",
+   "section": "I. Sum-product duality",
+   "tex_line": 160,
+   "tags": [
+    "duality",
+    "series"
+   ],
+   "conditions": "f(x) > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "b": 10
+     },
+     {
+      "b": 25
+     }
+    ],
+    "lhs": "log(fprod([1 + 1/(x*x) for x in range(2, int(b) + 1)]))",
+    "rhs": "fsum([log(1 + 1/(x*x)) for x in range(2, int(b) + 1)])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 5
+  },
+  {
+   "id": "taylor-sin",
+   "name": "Taylor series of sin",
+   "lhs": "\\sin x",
+   "rhs": "\\sum_{n=0}^{\\infty}\\frac{(-1)^n x^{2n+1}}{(2n+1)!}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 171)",
+   "section": "I. Sum-product duality",
+   "tex_line": 171,
+   "tags": [
+    "sine",
+    "series",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "2.9"
+     },
+     {
+      "z": "1+2j"
+     }
+    ],
+    "lhs": "sin(z)",
+    "rhs": "nsum(lambda n: (-1)**n * z**(2*n+1) / factorial(2*n+1), [0, inf])",
+    "line": {
+     "var": "z",
+     "from": -6,
+     "to": 6,
+     "n": 60
+    }
+   },
+   "sympy": null,
+   "match": [
+    "\\\\sin"
+   ],
+   "notes": "",
+   "page": 5,
+   "page_approx": true
+  },
+  {
+   "id": "weierstrass-sin",
+   "name": "Weierstrass product for sin",
+   "lhs": "\\sin(\\pi z)",
+   "rhs": "\\pi z\\prod_{n=1}^{\\infty}\\left(1-\\frac{z^2}{n^2}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 176)",
+   "section": "I. Sum-product duality",
+   "tex_line": 176,
+   "tags": [
+    "sine product",
+    "weierstrass",
+    "classical"
+   ],
+   "conditions": "all complex z",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "sin(pi*z)",
+    "rhs": "pi*z*nprod(lambda n: 1 - z**2/n**2, [1, inf])",
+    "tol": 1e-08,
+    "line": {
+     "var": "z",
+     "from": 0.05,
+     "to": 4.95,
+     "n": 50
+    }
+   },
+   "sympy": null,
+   "match": [
+    "\\\\sin",
+    "\\\\prod"
+   ],
+   "notes": "",
+   "page": 6
+  },
+  {
+   "id": "prodint-sin",
+   "name": "Product integral of sin over [0, π]",
+   "lhs": "\\prod\\!\\!\\!\\!\\int_0^{\\pi}[\\sin x]^{dx}",
+   "rhs": "2^{-\\pi}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 181)",
+   "section": "I. Sum-product duality",
+   "tex_line": 181,
+   "tags": [
+    "product integral",
+    "sine"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "exp(quad(lambda t: log(sin(t)), [0, pi]))",
+    "rhs": "2**(-pi)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 6
+  },
+  {
+   "id": "log-weierstrass",
+   "name": "Log of the Weierstrass product",
+   "lhs": "\\ln\\frac{\\sin(\\pi z)}{\\pi z}",
+   "rhs": "\\sum_{n=1}^{\\infty}\\ln\\left(1-\\frac{z^2}{n^2}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 186)",
+   "section": "I. Sum-product duality",
+   "tex_line": 186,
+   "tags": [
+    "sine product",
+    "duality",
+    "series"
+   ],
+   "conditions": "0 < z < 1 (real logs)",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     }
+    ],
+    "lhs": "log(sin(pi*z)/(pi*z))",
+    "rhs": "nsum(lambda n: log(1 - z**2/n**2), [1, inf])",
+    "tol": 1e-09
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 6
+  },
+  {
+   "id": "laplace",
+   "name": "Laplace transform",
+   "lhs": "\\mathcal{L}\\{f\\}(s)",
+   "rhs": "\\int_0^\\infty f(t)e^{-st}\\,dt",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 194)",
+   "section": "I. Sum-product duality",
+   "tex_line": 194,
+   "tags": [
+    "laplace",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "definition",
+   "check": null,
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 6
+  },
+  {
+   "id": "product-laplace",
+   "name": "Product Laplace transform",
+   "lhs": "\\mathcal{L}_\\times\\{f\\}(s)",
+   "rhs": "e^{\\mathcal{L}\\{\\ln f\\}(s)}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 198)",
+   "section": "I. Sum-product duality",
+   "tex_line": 198,
+   "tags": [
+    "laplace",
+    "product integral"
+   ],
+   "conditions": "f > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 1
+     },
+     {
+      "s": "2.5"
+     }
+    ],
+    "lhs": "riemann_prodint(lambda t: (1 + t)**exp(-s*t), 0, 60, 60000)",
+    "rhs": "exp(quad(lambda t: log(1 + t)*exp(-s*t), [0, inf]))",
+    "tol": 0.0001
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Checked with f(t) = 1 + t; the product integral side is a midpoint product on [0, 60].",
+   "page": 6,
+   "page_approx": true
+  },
+  {
+   "id": "product-green",
+   "name": "Product Green's theorem (with the curl correction term)",
+   "lhs": "\\prod\\!\\!\\!\\!\\int_{\\partial\\Omega}[f]^{P\\,dx+Q\\,dy}",
+   "rhs": "e^{\\iint_\\Omega \\ln f\\,(Q_x-P_y)\\,dA}\\cdot e^{\\iint_\\Omega (Q\\,\\partial_x\\ln f-P\\,\\partial_y\\ln f)\\,dA}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 213)",
+   "section": "I. Sum-product duality",
+   "tex_line": 213,
+   "tags": [
+    "product integral",
+    "green"
+   ],
+   "conditions": "f > 0 smooth on the closed region",
+   "kind": "identity",
+   "check": {
+    "lhs": "exp(2*pi*log(2))",
+    "rhs": "exp(2*pi*quad(lambda r: (2*log(1 + r*r) + 2*r*r/(1 + r*r))*r, [0, 1]))",
+    "tol": 1e-12
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Checked with f = 1 + x² + y², P = −y, Q = x on the unit disk: the boundary integral is 2π ln 2.",
+   "page": 6,
+   "page_approx": true
+  },
+  {
+   "id": "green-flux-argument-principle",
+   "name": "Flux of ln|f| counts zeros (argument principle)",
+   "lhs": "e^{\\oint_{\\partial\\Omega}\\partial_\\mathbf{n}\\ln|f|\\,ds}",
+   "rhs": "e^{\\iint_\\Omega\\nabla^2\\ln|f|\\,dA}=e^{2\\pi Z_\\Omega}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §I (tex line 222)",
+   "section": "I. Sum-product duality",
+   "tex_line": 222,
+   "tags": [
+    "green",
+    "zeros"
+   ],
+   "conditions": "f analytic on a neighbourhood of the region, no zeros on its boundary",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "n": 7
+     },
+     {
+      "n": 12
+     },
+     {
+      "n": 16
+     },
+     {
+      "n": 24
+     }
+    ],
+    "lhs": "green_flux(n, 24, 0.35)",
+    "rhs": "tau(n) - 2",
+    "tol": 1e-06
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Checked on b_N with N = 24, disk radius 0.35 around each integer n.",
+   "page": 7
+  },
+  {
+   "id": "preemen-divisor-sum",
+   "name": "Preemen's cosine-power divisor sum",
+   "lhs": "\\sigma_0(x)",
+   "rhs": "\\sum_{X=2}^{\\infty}\\cos^N\\!\\left(\\frac{\\pi x}{X}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §III (tex line 305)",
+   "section": "III. Product of sine a(z)",
+   "tex_line": 305,
+   "tags": [
+    "divisor",
+    "cosine",
+    "series"
+   ],
+   "conditions": "integer x, limit N → ∞ through even N taken before the sum",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "x": 6
+     },
+     {
+      "x": 12
+     },
+     {
+      "x": 13
+     }
+    ],
+    "lhs": "tau(x)",
+    "rhs": "divisor_wave_count(x)",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "As written the sum diverges for any fixed N (cos^N → 1 as X → ∞). With the limit taken first it counts divisors X ≥ 2, which is τ(x) − 1, not σ₀(x) = τ(x).",
+   "page": 7,
+   "page_approx": true
+  },
+  {
+   "id": "cos-power-log",
+   "name": "Log of the cosine-power product",
+   "lhs": "\\ln\\prod_{k=2}^{x}\\cos^N\\!\\left(\\frac{\\pi z}{k}\\right)",
+   "rhs": "N\\sum_{k=2}^{x}\\ln\\cos\\left(\\frac{\\pi z}{k}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §III (tex line 309)",
+   "section": "III. Product of sine a(z)",
+   "tex_line": 309,
+   "tags": [
+    "cosine",
+    "duality"
+   ],
+   "conditions": "cos(πz/k) > 0 for every k",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.4"
+     },
+     {
+      "z": "0.9"
+     }
+    ],
+    "lhs": "log(fprod([cos(pi*z/k)**6 for k in range(2, 9)]))",
+    "rhs": "6*fsum([log(cos(pi*z/k)) for k in range(2, 9)])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 10
+  },
+  {
+   "id": "x-over-x-factorial",
+   "name": "Σ x/x! = e",
+   "lhs": "\\sum_{x=1}^{\\infty}\\frac{x}{x!}",
+   "rhs": "e",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §III (tex line 388)",
+   "section": "III. Product of sine a(z)",
+   "tex_line": 388,
+   "tags": [
+    "series",
+    "factorial"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "nsum(lambda x: x/factorial(x), [1, inf])",
+    "rhs": "e"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 12
+  },
+  {
+   "id": "log-a",
+   "name": "Log of a(z)",
+   "lhs": "\\ln a(z)",
+   "rhs": "\\sum_{k=2}^{x}\\ln\\left|\\alpha\\frac{x}{k}\\sin\\frac{\\pi z}{k}\\right|",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §III (tex line 394)",
+   "section": "III. Product of sine a(z)",
+   "tex_line": 394,
+   "tags": [
+    "sine product",
+    "duality"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "6.3"
+     },
+     {
+      "z": "9.7"
+     }
+    ],
+    "lhs": "log(abs(fprod([1.2*floor(z)/k*sin(pi*z/k) for k in range(2, int(floor(z)) + 1)])))",
+    "rhs": "fsum([log(abs(1.2*floor(z)/k*sin(pi*z/k))) for k in range(2, int(floor(z)) + 1)])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 12
+  },
+  {
+   "id": "sin-over-k-weierstrass",
+   "name": "sin(πz/k) as a product (as stated)",
+   "lhs": "\\sin\\left(\\frac{\\pi z}{k}\\right)",
+   "rhs": "\\pi z\\prod_{n=2}^{x}\\left(1-\\frac{z^2}{n^2k^2}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IV (tex line 436)",
+   "section": "IV. Weierstrass derivation of b(z)",
+   "tex_line": 436,
+   "tags": [
+    "sine product",
+    "weierstrass"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.7",
+      "k": 3
+     },
+     {
+      "z": "2.5",
+      "k": 2
+     },
+     {
+      "z": "1.3",
+      "k": 5
+     }
+    ],
+    "lhs": "sin(pi*z/k)",
+    "rhs": "pi*z*nprod(lambda n: 1 - z**2/(n**2*k**2), [2, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Correct form: sin(πz/k) = (πz/k) ∏_{n≥1} (1 − z²/(n²k²)). As stated it misses the 1/k on the linear factor and the n = 1 factor (1 − z²/k²); checked with the product taken to infinity, its best case.",
+   "page": 14
+  },
+  {
+   "id": "b-definition",
+   "name": "b(z)",
+   "lhs": "b(z)",
+   "rhs": "\\left|\\prod_{k=2}^{x}\\frac{\\beta x}{k}\\left(\\pi z\\prod_{n=2}^{x}\\left(1-\\frac{z^2}{n^2k^2}\\right)\\right)\\right|",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §V (tex line 520)",
+   "section": "V. Prime indicator b(z)",
+   "tex_line": 520,
+   "tags": [
+    "sine product",
+    "prime indicator"
+   ],
+   "conditions": "",
+   "kind": "definition",
+   "check": null,
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 17
+  },
+  {
+   "id": "bN-flux-tau",
+   "name": "Zero count of b_N around n",
+   "lhs": "\\frac{1}{2\\pi}\\oint_{|z-n|=\\varepsilon}\\partial_\\mathbf{n}\\ln|b_N|\\,ds",
+   "rhs": "\\tau(n)-2",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §V (tex line 641)",
+   "section": "V. Prime indicator b(z)",
+   "tex_line": 641,
+   "tags": [
+    "green",
+    "zeros",
+    "divisor",
+    "prime indicator"
+   ],
+   "conditions": "N ≥ n/2, ε < 1",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "n": 5
+     },
+     {
+      "n": 6
+     },
+     {
+      "n": 9
+     },
+     {
+      "n": 12
+     },
+     {
+      "n": 30
+     },
+     {
+      "n": 36
+     }
+    ],
+    "lhs": "green_flux(n, 24, 0.35)",
+    "rhs": "tau(n) - 2",
+    "tol": 1e-06
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 17,
+   "page_approx": true
+  },
+  {
+   "id": "nested-root-sum",
+   "name": "Nested square roots j(z)",
+   "lhs": "\\sqrt{z+\\sqrt{z+\\sqrt{z+\\cdots}}}",
+   "rhs": "\\frac{1+\\sqrt{1+4z}}{2}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §VIII (tex line 878)",
+   "section": "VIII. Nested roots",
+   "tex_line": 878,
+   "tags": [
+    "nested roots"
+   ],
+   "conditions": "z > -1/4 (principal branch)",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": 2
+     },
+     {
+      "z": "0.5"
+     },
+     {
+      "z": 7
+     },
+     {
+      "z": "3+1j"
+     }
+    ],
+    "lhs": "nested_sqrt_sum(z, 120)",
+    "rhs": "(1 + sqrt(1 + 4*z))/2",
+    "line": {
+     "var": "z",
+     "from": 0,
+     "to": 10,
+     "n": 50
+    }
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 29
+  },
+  {
+   "id": "nested-root-product",
+   "name": "Nested square roots k(z)",
+   "lhs": "\\sqrt{z\\sqrt{z\\sqrt{z\\cdots}}}",
+   "rhs": "z",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §VIII (tex line 881)",
+   "section": "VIII. Nested roots",
+   "tex_line": 881,
+   "tags": [
+    "nested roots"
+   ],
+   "conditions": "z > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": 2
+     },
+     {
+      "z": "0.5"
+     },
+     {
+      "z": 9
+     }
+    ],
+    "lhs": "nested_sqrt_prod(z, 120)",
+    "rhs": "z"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 29
+  },
+  {
+   "id": "nested-root-product-exponents",
+   "name": "k(z) as a product of powers",
+   "lhs": "\\prod_{n=1}^{\\infty} z^{2^{-n}}",
+   "rhs": "z^{\\sum_{n\\ge1}2^{-n}}=z",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §VIII (tex line 886)",
+   "section": "VIII. Nested roots",
+   "tex_line": 886,
+   "tags": [
+    "nested roots",
+    "duality"
+   ],
+   "conditions": "z > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": 2
+     },
+     {
+      "z": 9
+     }
+    ],
+    "lhs": "nprod(lambda n: z**(2**(-n)), [1, inf])",
+    "rhs": "z"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 29
+  },
+  {
+   "id": "catalan-series",
+   "name": "Catalan series for j(z)",
+   "lhs": "\\frac{1+\\sqrt{1+4z}}{2}",
+   "rhs": "1+\\sum_{n=1}^{\\infty}\\frac{(-1)^{n-1}(2n-2)!}{n!\\,(n-1)!}z^n",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §VIII (tex line 903)",
+   "section": "VIII. Nested roots",
+   "tex_line": 903,
+   "tags": [
+    "nested roots",
+    "series",
+    "catalan"
+   ],
+   "conditions": "|z| < 1/4",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.1"
+     },
+     {
+      "z": "-0.2"
+     },
+     {
+      "z": "0.05+0.1j"
+     }
+    ],
+    "lhs": "(1 + sqrt(1 + 4*z))/2",
+    "rhs": "1 + nsum(lambda n: (-1)**(n-1)*factorial(2*n-2)/(factorial(n)*factorial(n-1))*z**n, [1, inf])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 29,
+   "page_approx": true
+  },
+  {
+   "id": "viete-cos",
+   "name": "Viète's product",
+   "lhs": "\\frac{2}{\\pi}",
+   "rhs": "\\prod_{n=1}^{\\infty}\\cos\\frac{\\pi}{2^{n+1}}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IX (tex line 947)",
+   "section": "IX. Viète products",
+   "tex_line": 947,
+   "tags": [
+    "viete",
+    "cosine",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "2/pi",
+    "rhs": "nprod(lambda n: cos(pi/2**(n+1)), [1, inf])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 31
+  },
+  {
+   "id": "viete-radicals",
+   "name": "Viète's product in radicals",
+   "lhs": "\\frac{2}{\\pi}",
+   "rhs": "\\frac{\\sqrt2}{2}\\cdot\\frac{\\sqrt{2+\\sqrt2}}{2}\\cdot\\frac{\\sqrt{2+\\sqrt{2+\\sqrt2}}}{2}\\cdots",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IX (tex line 951)",
+   "section": "IX. Viète products",
+   "tex_line": 951,
+   "tags": [
+    "viete",
+    "nested roots",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "2/pi",
+    "rhs": "viete_radicals(60)",
+    "tol": 1e-15
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 31
+  },
+  {
+   "id": "sin-double-angle",
+   "name": "Double-angle formula",
+   "lhs": "\\sin x",
+   "rhs": "2\\sin\\frac{x}{2}\\cos\\frac{x}{2}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IX (tex line 955)",
+   "section": "IX. Viète products",
+   "tex_line": 955,
+   "tags": [
+    "sine",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "sin(z)",
+    "rhs": "2*sin(z/2)*cos(z/2)"
+   },
+   "sympy": {
+    "lhs": "sin(z)",
+    "rhs": "2*sin(z/2)*cos(z/2)"
+   },
+   "match": [],
+   "notes": "",
+   "page": 31
+  },
+  {
+   "id": "sin-cos-product",
+   "name": "sin as 2ⁿ sin(x/2ⁿ) times a cosine product",
+   "lhs": "\\sin x",
+   "rhs": "2^{n}\\sin\\frac{x}{2^{n}}\\prod_{k=1}^{n}\\cos\\frac{x}{2^{k}}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IX (tex line 959)",
+   "section": "IX. Viète products",
+   "tex_line": 959,
+   "tags": [
+    "sine",
+    "cosine",
+    "viete"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "1.1",
+      "n": 5
+     },
+     {
+      "z": "2+1j",
+      "n": 9
+     }
+    ],
+    "lhs": "sin(z)",
+    "rhs": "2**n*sin(z/2**n)*fprod([cos(z/2**k) for k in range(1, int(n) + 1)])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 31
+  },
+  {
+   "id": "euler-sinc-cos",
+   "name": "Euler's cosine product for sinc",
+   "lhs": "\\frac{\\sin x}{x}",
+   "rhs": "\\prod_{k=1}^{\\infty}\\cos\\frac{x}{2^{k}}",
+   "origin": "classical",
+   "ref": "Euler (limit of the formula above)",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "sine",
+    "cosine",
+    "viete",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "sin(z)/z",
+    "rhs": "nprod(lambda k: cos(z/2**k), [1, inf])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "viete-log",
+   "name": "Log of Viète's product",
+   "lhs": "\\ln\\frac{2}{\\pi}",
+   "rhs": "\\sum_{k=1}^{\\infty}\\ln\\cos\\frac{\\pi}{2^{k+1}}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §IX (tex line 971)",
+   "section": "IX. Viète products",
+   "tex_line": 971,
+   "tags": [
+    "viete",
+    "duality",
+    "series"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "log(2/pi)",
+    "rhs": "nsum(lambda k: log(cos(pi/2**(k+1))), [1, inf])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 31
+  },
+  {
+   "id": "reflection",
+   "name": "Euler reflection formula",
+   "lhs": "\\sin(\\pi z)",
+   "rhs": "\\frac{\\pi}{\\Gamma(z)\\,\\Gamma(1-z)}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1011)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1011,
+   "tags": [
+    "gamma",
+    "sine",
+    "classical"
+   ],
+   "conditions": "z not an integer",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "sin(pi*z)",
+    "rhs": "pi/(gamma(z)*gamma(1 - z))",
+    "line": {
+     "var": "z",
+     "from": 0.05,
+     "to": 3.95,
+     "n": 60
+    }
+   },
+   "sympy": {
+    "lhs": "sin(pi*z)",
+    "rhs": "pi/(gamma(z)*gamma(1 - z))"
+   },
+   "match": [
+    "\\\\Gamma|\\\\gamma",
+    "\\\\sin"
+   ],
+   "notes": "",
+   "page": 33
+  },
+  {
+   "id": "reflection-product",
+   "name": "Reflection formula over a divisor product",
+   "lhs": "\\prod_{n=2}^{x}\\sin\\frac{\\pi z}{n}",
+   "rhs": "\\prod_{n=2}^{x}\\frac{\\pi}{\\Gamma(z/n)\\,\\Gamma(1-z/n)}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1015)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1015,
+   "tags": [
+    "gamma",
+    "sine product"
+   ],
+   "conditions": "z/n not an integer",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "7.3"
+     },
+     {
+      "z": "9.5+0.3j"
+     }
+    ],
+    "lhs": "fprod([sin(pi*z/n) for n in range(2, 10)])",
+    "rhs": "fprod([pi/(gamma(z/n)*gamma(1 - z/n)) for n in range(2, 10)])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 33
+  },
+  {
+   "id": "weierstrass-sin-from-2",
+   "name": "Weierstrass product starting at k = 2 (as stated)",
+   "lhs": "\\sin(\\pi z)",
+   "rhs": "\\pi z\\prod_{k=2}^{z}\\left(1-\\frac{z^2}{k^2}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1019)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1019,
+   "tags": [
+    "sine product",
+    "weierstrass"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     }
+    ],
+    "lhs": "sin(pi*z)",
+    "rhs": "pi*z*nprod(lambda k: 1 - z**2/k**2, [2, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "The product has to start at k = 1: the k = 1 factor (1 − z²) is missing, so the right side is sin(πz)/(1 − z²). Checked with the product to infinity, its best case; with the upper limit ⌊z⌋ it is further off.",
+   "page": 33
+  },
+  {
+   "id": "reflection-equals-weierstrass-from-2",
+   "name": "Reflection = Weierstrass from k = 2 (as stated)",
+   "lhs": "\\frac{\\pi}{\\Gamma(z)\\Gamma(1-z)}",
+   "rhs": "\\pi z\\prod_{k=2}^{z}\\left(1-\\frac{z^2}{k^2}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1023)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1023,
+   "tags": [
+    "gamma",
+    "sine product"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     }
+    ],
+    "lhs": "pi/(gamma(z)*gamma(1 - z))",
+    "rhs": "pi*z*nprod(lambda k: 1 - z**2/k**2, [2, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Inherits the missing k = 1 factor from the line above.",
+   "page": 33
+  },
+  {
+   "id": "weierstrass-gamma-from-2",
+   "name": "Weierstrass product for 1/Γ from n = 2 (as stated)",
+   "lhs": "\\frac{1}{\\Gamma(z)}",
+   "rhs": "z e^{\\gamma z}\\prod_{n=2}^{z}\\left(1+\\frac{z}{n}\\right)e^{-z/n}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1027)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1027,
+   "tags": [
+    "gamma",
+    "weierstrass"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "2.5"
+     },
+     {
+      "z": "1+1j"
+     }
+    ],
+    "lhs": "rgamma(z)",
+    "rhs": "z*exp(euler*z)*nprod(lambda n: (1 + z/n)*exp(-z/n), [2, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "The product has to start at n = 1; the missing factor is (1 + z)e^{−z}.",
+   "page": 33
+  },
+  {
+   "id": "weierstrass-gamma",
+   "name": "Weierstrass product for 1/Γ",
+   "lhs": "\\frac{1}{\\Gamma(z)}",
+   "rhs": "z e^{\\gamma z}\\prod_{n=1}^{\\infty}\\left(1+\\frac{z}{n}\\right)e^{-z/n}",
+   "origin": "classical",
+   "ref": "DLMF 5.8.2",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "gamma",
+    "weierstrass",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "2.5"
+     },
+     {
+      "z": "1+1j"
+     }
+    ],
+    "lhs": "rgamma(z)",
+    "rhs": "z*exp(euler*z)*nprod(lambda n: (1 + z/n)*exp(-z/n), [1, inf])",
+    "tol": 1e-08,
+    "line": {
+     "var": "z",
+     "from": 0.1,
+     "to": 5,
+     "n": 40
+    }
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "log-gamma-from-2",
+   "name": "Log of 1/Γ from n = 2 (as stated)",
+   "lhs": "\\ln\\frac{1}{\\Gamma(z)}",
+   "rhs": "\\ln z+\\gamma z+\\sum_{n=2}^{\\infty}\\left[\\ln\\left(1+\\frac{z}{n}\\right)-\\frac{z}{n}\\right]",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1031)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1031,
+   "tags": [
+    "gamma",
+    "duality",
+    "series"
+   ],
+   "conditions": "z > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "2.5"
+     }
+    ],
+    "lhs": "-loggamma(z)",
+    "rhs": "log(z) + euler*z + nsum(lambda n: log(1 + z/n) - z/n, [2, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Same missing n = 1 term, ln(1 + z) − z.",
+   "page": 33
+  },
+  {
+   "id": "gamma-integral",
+   "name": "Euler's integral for Γ",
+   "lhs": "\\Gamma(s)",
+   "rhs": "\\int_0^{\\infty}t^{s-1}e^{-t}\\,dt",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1038)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1038,
+   "tags": [
+    "gamma",
+    "laplace",
+    "classical"
+   ],
+   "conditions": "Re s > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": "0.5"
+     },
+     {
+      "s": "3.7"
+     },
+     {
+      "s": "2+1j"
+     }
+    ],
+    "lhs": "gamma(s)",
+    "rhs": "quad(lambda t: t**(s-1)*exp(-t), [0, 1, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 33
+  },
+  {
+   "id": "product-laplace-power",
+   "name": "Product Laplace transform of t^{s−1} at 1",
+   "lhs": "\\mathcal{L}_\\times\\{t^{s-1}\\}(1)",
+   "rhs": "e^{(s-1)\\mathcal{L}\\{\\ln t\\}(1)}=e^{-(s-1)\\gamma}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1042)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1042,
+   "tags": [
+    "laplace",
+    "gamma",
+    "product integral"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": "2"
+     },
+     {
+      "s": "3.5"
+     }
+    ],
+    "lhs": "exp(quad(lambda t: log(t**(s-1))*exp(-t), [0, 1, inf]))",
+    "rhs": "exp(-(s-1)*euler)",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 33
+  },
+  {
+   "id": "csc-reflection",
+   "name": "Reflection formula for csc",
+   "lhs": "\\csc(\\pi z)",
+   "rhs": "\\frac{\\Gamma(z)\\,\\Gamma(1-z)}{\\pi}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1048)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1048,
+   "tags": [
+    "gamma",
+    "sine"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "csc(pi*z)",
+    "rhs": "gamma(z)*gamma(1 - z)/pi"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 34
+  },
+  {
+   "id": "reflection-minus-z",
+   "name": "Reflection with Γ(−z)",
+   "lhs": "\\sin(\\pi z)",
+   "rhs": "\\frac{1}{\\Gamma(z)}\\cdot\\frac{1}{\\Gamma(-z)}\\cdot\\frac{\\pi}{-z}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1052)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1052,
+   "tags": [
+    "gamma",
+    "sine"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "sin(pi*z)",
+    "rhs": "rgamma(z)*rgamma(-z)*pi/(-z)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 34
+  },
+  {
+   "id": "sin-from-two-gamma-products",
+   "name": "sin from two Weierstrass Γ products (as stated)",
+   "lhs": "\\sin(\\pi z)",
+   "rhs": "\\frac{\\pi}{z}\\left(z e^{\\gamma z}\\prod_{n=2}^{z}\\left(1+\\tfrac{z}{n}\\right)e^{-z/n}\\right)\\cdot\\frac{\\pi}{-z}\\left(z e^{-\\gamma z}\\prod_{n=2}^{z}\\left(1-\\tfrac{z}{n}\\right)e^{z/n}\\right)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1056)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1056,
+   "tags": [
+    "gamma",
+    "sine product",
+    "weierstrass"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     }
+    ],
+    "lhs": "sin(pi*z)",
+    "rhs": "(pi/z)*(z*exp(euler*z)*nprod(lambda n: (1 + z/n)*exp(-z/n), [2, inf]))*(pi/(-z))*(z*exp(-euler*z)*nprod(lambda n: (1 - z/n)*exp(z/n), [2, inf]))",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "Combining 1/Γ(z) and 1/Γ(−z) gives sin(πz) = −(π/z)·(1/Γ(z))·(1/Γ(−z)) with one π, not π², and both products start at n = 1. The correct product is πz ∏(1 − z²/n²).",
+   "page": 34
+  },
+  {
+   "id": "log-sinc-integral",
+   "name": "∫₀¹ ln(sin πz / πz) dz",
+   "lhs": "\\int_0^1\\ln\\frac{\\sin\\pi z}{\\pi z}\\,dz",
+   "rhs": "1-\\ln(2\\pi)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1066)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1066,
+   "tags": [
+    "sine",
+    "product integral"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "quad(lambda z: log(sin(pi*z)/(pi*z)), [0, 1])",
+    "rhs": "1 - log(2*pi)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 34,
+   "page_approx": true
+  },
+  {
+   "id": "prodint-sinc",
+   "name": "Product integral of the normalized sine",
+   "lhs": "\\prod\\!\\!\\!\\!\\int_0^1\\left[\\frac{\\sin\\pi z}{\\pi z}\\right]^{dz}",
+   "rhs": "\\frac{e}{2\\pi}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §X (tex line 1070)",
+   "section": "X. Gamma and sine",
+   "tex_line": 1070,
+   "tags": [
+    "sine product",
+    "product integral"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "exp(quad(lambda z: log(sin(pi*z)/(pi*z)), [0, 1]))",
+    "rhs": "e/(2*pi)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 34,
+   "page_approx": true
+  },
+  {
+   "id": "H-values",
+   "name": "H(x) at 2…13",
+   "lhs": "H(x)\\big|_{x=2,\\dots,13}",
+   "rhs": "0,0,1,0,1,0,1,1,1,0,1,0",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XI (tex line 1109)",
+   "section": "XI. Binary prime indicator H",
+   "tex_line": 1109,
+   "tags": [
+    "prime indicator",
+    "sequence"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "seq(H, 2, 13)",
+    "rhs": "[0,0,1,0,1,0,1,1,1,0,1,0]",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 35
+  },
+  {
+   "id": "L-triangular",
+   "name": "L(z) as a triangular-number exponential",
+   "lhs": "L(x)=\\prod_{n=2}^{x}(-1)^n",
+   "rhs": "e^{i\\pi\\left(\\frac{x(x+1)}{2}-1\\right)}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1168)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1168,
+   "tags": [
+    "sign product",
+    "duality"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "x": 5
+     },
+     {
+      "x": 6
+     },
+     {
+      "x": 7
+     },
+     {
+      "x": 10
+     }
+    ],
+    "lhs": "sign_L(x)",
+    "rhs": "exp(j*pi*(x*(x+1)/2 - 1))",
+    "tol": 1e-20
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 35,
+   "page_approx": true
+  },
+  {
+   "id": "M-2",
+   "name": "M(2)",
+   "lhs": "M(2)",
+   "rhs": "+1",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1189)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1189,
+   "tags": [
+    "sign product"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "sign_M(2)",
+    "rhs": "1",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 35,
+   "page_approx": true
+  },
+  {
+   "id": "M-3",
+   "name": "M(3)",
+   "lhs": "M(3)",
+   "rhs": "-1",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1192)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1192,
+   "tags": [
+    "sign product"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "sign_M(3)",
+    "rhs": "-1",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 35,
+   "page_approx": true
+  },
+  {
+   "id": "M-4",
+   "name": "M(4)",
+   "lhs": "M(4)",
+   "rhs": "-1",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1195)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1195,
+   "tags": [
+    "sign product"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "sign_M(4)",
+    "rhs": "-1",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "M(x) = ∏_{n=2}^x ((−1)^n ∏_{k=2}^x (−1)^k) = (−1)^{x·(x(x+1)/2 − 1)}. The paper's expansion uses three copies of the inner product for every x, which only matches x = 3.",
+   "page": 35,
+   "page_approx": true
+  },
+  {
+   "id": "M-5",
+   "name": "M(5)",
+   "lhs": "M(5)",
+   "rhs": "+1",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1198)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1198,
+   "tags": [
+    "sign product"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "sign_M(5)",
+    "rhs": "1",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 38
+  },
+  {
+   "id": "Q1-signs",
+   "name": "Q₁ sign pattern at 2…13",
+   "lhs": "(-1)^{2^{H(n)}}\\big|_{n=2,\\dots,13}",
+   "rhs": "-1,-1,+1,-1,+1,-1,+1,+1,+1,-1,+1,-1",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIII (tex line 1269)",
+   "section": "XIII. Alternating sign products",
+   "tex_line": 1269,
+   "tags": [
+    "sign product",
+    "prime indicator",
+    "sequence"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "seq(lambda n: (-1)**(2**H(n)), 2, 13)",
+    "rhs": "[-1,-1,1,-1,1,-1,1,1,1,-1,1,-1]",
+    "tol": 0
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 40
+  },
+  {
+   "id": "eta-zeta",
+   "name": "η in terms of ζ",
+   "lhs": "\\eta(s)",
+   "rhs": "\\left(1-2^{1-s}\\right)\\zeta(s)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1292)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1292,
+   "tags": [
+    "eta",
+    "zeta",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     },
+     {
+      "s": "1.5+2j"
+     },
+     {
+      "s": "0.5+14j"
+     }
+    ],
+    "lhs": "altzeta(s)",
+    "rhs": "(1 - 2**(1-s))*zeta(s)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 40,
+   "page_approx": true
+  },
+  {
+   "id": "zeta-euler-product",
+   "name": "Euler product for ζ",
+   "lhs": "\\zeta(s)",
+   "rhs": "\\prod_p\\frac{1}{1-p^{-s}}",
+   "origin": "classical",
+   "ref": "Euler 1737",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "zeta",
+    "euler product",
+    "primes",
+    "classical"
+   ],
+   "conditions": "Re s > 1",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     }
+    ],
+    "lhs": "zeta(s)",
+    "rhs": "euler_product(s, 200000)",
+    "tol": 1e-05
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "eta-euler-product",
+   "name": "η through the Euler product",
+   "lhs": "\\eta(s)",
+   "rhs": "\\left(1-2^{1-s}\\right)\\prod_p\\frac{1}{1-p^{-s}}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1327)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1327,
+   "tags": [
+    "eta",
+    "euler product",
+    "primes"
+   ],
+   "conditions": "Re s > 1",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     }
+    ],
+    "lhs": "altzeta(s)",
+    "rhs": "(1 - 2**(1-s))*euler_product(s, 200000)",
+    "tol": 1e-05
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 41
+  },
+  {
+   "id": "Zx-limit",
+   "name": "Z_x(s) → ζ(s)",
+   "lhs": "\\lim_{x\\to\\infty}\\prod_{n=2}^{x}\\frac{1}{1-(1-H(n))\\,n^{-s}}",
+   "rhs": "\\zeta(s)",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1310)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1310,
+   "tags": [
+    "zeta",
+    "prime indicator",
+    "euler product"
+   ],
+   "conditions": "Re s > 1",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     }
+    ],
+    "lhs": "Z_x(s, 200000)",
+    "rhs": "zeta(s)",
+    "tol": 1e-05
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 40,
+   "page_approx": true
+  },
+  {
+   "id": "eta-cos-series",
+   "name": "η as a cosine-signed Dirichlet series",
+   "lhs": "\\eta(s)",
+   "rhs": "\\sum_{n=1}^{\\infty}\\cos(\\pi(n-1))\\,n^{-s}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1316)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1316,
+   "tags": [
+    "eta",
+    "series"
+   ],
+   "conditions": "Re s > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     },
+     {
+      "s": "1.5+2j"
+     }
+    ],
+    "lhs": "altzeta(s)",
+    "rhs": "nsum(lambda n: cos(pi*(n-1))*n**(-s), [1, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 40,
+   "page_approx": true
+  },
+  {
+   "id": "eta-dirichlet",
+   "name": "Dirichlet series for η",
+   "lhs": "\\eta(s)",
+   "rhs": "\\sum_{n=1}^{\\infty}\\frac{(-1)^{n-1}}{n^s}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1323)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1323,
+   "tags": [
+    "eta",
+    "series",
+    "classical"
+   ],
+   "conditions": "Re s > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     },
+     {
+      "s": "1.5+2j"
+     }
+    ],
+    "lhs": "altzeta(s)",
+    "rhs": "nsum(lambda n: (-1)**(n-1)/n**s, [1, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 41
+  },
+  {
+   "id": "log-eta-euler",
+   "name": "Log of the η Euler product",
+   "lhs": "\\ln\\eta(s)",
+   "rhs": "\\ln\\left(1-2^{1-s}\\right)+\\sum_p\\ln\\frac{1}{1-p^{-s}}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1331)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1331,
+   "tags": [
+    "eta",
+    "euler product",
+    "duality"
+   ],
+   "conditions": "real s > 1",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     }
+    ],
+    "lhs": "log(altzeta(s))",
+    "rhs": "log(1 - 2**(1-s)) + log_euler_sum(s, 200000)",
+    "tol": 1e-05
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": 41,
+   "page_approx": true
+  },
+  {
+   "id": "eta-laplace",
+   "name": "η as a Laplace transform of its partial sums",
+   "lhs": "\\eta(s)",
+   "rhs": "s\\int_0^{\\infty}A(x)e^{-sx}\\,dx,\\quad A(x)=\\sum_{n\\le e^x}\\frac{(-1)^{n-1}}{n}",
+   "origin": "paper",
+   "ref": "divisor-wave-paper §XIV (tex line 1350)",
+   "section": "XIV. η and the Euler product",
+   "tex_line": 1350,
+   "tags": [
+    "eta",
+    "laplace"
+   ],
+   "conditions": "Re s > 0",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "s": 2
+     },
+     {
+      "s": 3
+     }
+    ],
+    "lhs": "altzeta(s)",
+    "rhs": "eta_laplace(s, 100000)",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "With A(x) summing (−1)^{n−1}/n, the right side is η(s + 1), not η(s): at s = 2 it gives 0.9015 = η(3). It holds with A(x) = Σ_{n ≤ e^x} (−1)^{n−1} (no 1/n).",
+   "page": 41,
+   "page_approx": true
+  },
+  {
+   "id": "legendre-duplication",
+   "name": "Legendre duplication formula",
+   "lhs": "\\Gamma(z)\\,\\Gamma\\left(z+\\tfrac12\\right)",
+   "rhs": "2^{1-2z}\\sqrt{\\pi}\\,\\Gamma(2z)",
+   "origin": "classical",
+   "ref": "DLMF 5.5.5",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "gamma",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "gamma(z)*gamma(z + 0.5)",
+    "rhs": "2**(1 - 2*z)*sqrt(pi)*gamma(2*z)"
+   },
+   "sympy": {
+    "lhs": "gamma(z)*gamma(z + 1/2)",
+    "rhs": "2**(1 - 2*z)*sqrt(pi)*gamma(2*z)"
+   },
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "gauss-multiplication-3",
+   "name": "Gauss multiplication formula (m = 3)",
+   "lhs": "\\Gamma(z)\\Gamma\\left(z+\\tfrac13\\right)\\Gamma\\left(z+\\tfrac23\\right)",
+   "rhs": "2\\pi\\,3^{\\frac12-3z}\\,\\Gamma(3z)",
+   "origin": "classical",
+   "ref": "DLMF 5.5.6",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "gamma",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "gamma(z)*gamma(z + 1/3)*gamma(z + 2/3)",
+    "rhs": "2*pi*3**(0.5 - 3*z)*gamma(3*z)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "gamma-recurrence",
+   "name": "Γ recurrence",
+   "lhs": "\\Gamma(z+1)",
+   "rhs": "z\\,\\Gamma(z)",
+   "origin": "classical",
+   "ref": "DLMF 5.5.1",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "gamma",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "gamma(z + 1)",
+    "rhs": "z*gamma(z)"
+   },
+   "sympy": {
+    "lhs": "gamma(z + 1)",
+    "rhs": "z*gamma(z)"
+   },
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "gamma-half",
+   "name": "Γ(1/2)",
+   "lhs": "\\Gamma\\left(\\tfrac12\\right)",
+   "rhs": "\\sqrt{\\pi}",
+   "origin": "classical",
+   "ref": "DLMF 5.4.6",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "gamma",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "gamma(0.5)",
+    "rhs": "sqrt(pi)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "sine-product-roots-of-unity",
+   "name": "Product of sines at k/n",
+   "lhs": "\\prod_{k=1}^{n-1}\\sin\\frac{\\pi k}{n}",
+   "rhs": "\\frac{n}{2^{n-1}}",
+   "origin": "classical",
+   "ref": "classical",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "sine product",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "n": 5
+     },
+     {
+      "n": 12
+     },
+     {
+      "n": 30
+     }
+    ],
+    "lhs": "fprod([sin(pi*k/n) for k in range(1, int(n))])",
+    "rhs": "n/2**(n-1)"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "weierstrass-cos",
+   "name": "Weierstrass product for cos",
+   "lhs": "\\cos(\\pi z)",
+   "rhs": "\\prod_{n=1}^{\\infty}\\left(1-\\frac{4z^2}{(2n-1)^2}\\right)",
+   "origin": "classical",
+   "ref": "DLMF 4.22.2",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "cosine",
+    "weierstrass",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "points": [
+     {
+      "z": "0.3"
+     },
+     {
+      "z": "0.77"
+     },
+     {
+      "z": "1.5+0.5j"
+     },
+     {
+      "z": "-2.3+0.2j"
+     }
+    ],
+    "lhs": "cos(pi*z)",
+    "rhs": "nprod(lambda n: 1 - 4*z**2/(2*n - 1)**2, [1, inf])",
+    "tol": 1e-08
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "wallis",
+   "name": "Wallis product",
+   "lhs": "\\frac{\\pi}{2}",
+   "rhs": "\\prod_{n=1}^{\\infty}\\frac{4n^2}{4n^2-1}",
+   "origin": "classical",
+   "ref": "Wallis 1656",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "sine product",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "pi/2",
+    "rhs": "nprod(lambda n: 4*n**2/(4*n**2 - 1), [1, inf])"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "The Weierstrass sine product at z = 1/2.",
+   "page": null
+  },
+  {
+   "id": "basel",
+   "name": "Basel problem",
+   "lhs": "\\zeta(2)",
+   "rhs": "\\frac{\\pi^2}{6}",
+   "origin": "classical",
+   "ref": "Euler 1734",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "zeta",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "nsum(lambda n: 1/n**2, [1, inf])",
+    "rhs": "pi**2/6"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  },
+  {
+   "id": "eta-2",
+   "name": "η(2)",
+   "lhs": "\\eta(2)",
+   "rhs": "\\frac{\\pi^2}{12}",
+   "origin": "classical",
+   "ref": "classical",
+   "section": "classical",
+   "tex_line": null,
+   "tags": [
+    "eta",
+    "classical"
+   ],
+   "conditions": "",
+   "kind": "identity",
+   "check": {
+    "lhs": "altzeta(2)",
+    "rhs": "pi**2/12"
+   },
+   "sympy": null,
+   "match": [],
+   "notes": "",
+   "page": null
+  }
+ ]
+}
