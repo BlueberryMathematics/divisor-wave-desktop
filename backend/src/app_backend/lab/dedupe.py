@@ -84,9 +84,12 @@ def index(db: Path) -> dict[int, dict]:
             except (OSError, ValueError):
                 continue
         out, changed = {}, False
-        for row in _rows(
-            db, "SELECT id, name, latex, sympy, defaults FROM formulas WHERE kind != 'sequence'"
-        ):
+        # broken rows lost part of their formula (an indicator stored as a bare symbol): not comparable
+        sql = (
+            "SELECT id, name, latex, sympy, defaults FROM formulas "
+            "WHERE kind != 'sequence' AND status != 'broken'"
+        )
+        for row in _rows(db, sql):
             src = _src(row)
             c = cache.get(str(row["id"]))
             if not c or c.get("src") != src:

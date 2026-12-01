@@ -86,6 +86,64 @@ export interface Formula {
   score: number | null;
   origin: Origin;
   origin_ref: string;
+  /** Structural family from the formula's shape (canon.py), not the generator in `family`. */
+  shape?: string | null;
+  /** Set once a merge marked this formula as a repeat of another. */
+  duplicate_of?: number | null;
+}
+
+export interface Shape {
+  family: string;
+  label: string;
+  n: number;
+}
+
+export type FormulaSort = "new" | "old" | "score" | "name";
+
+/** How a duplicate relates to its group's formula. */
+export type DuplicateHow = "form" | "values" | "same" | "scaled" | "power" | "linked";
+
+export interface DuplicateFormula {
+  id: number;
+  name: string;
+  family: string;
+  latex: string;
+  status: string;
+  origin: Origin;
+  score: number | null;
+  hypotheses: number;
+  shape: string;
+}
+
+export interface DuplicateMember extends DuplicateFormula {
+  how: DuplicateHow;
+  factor: number | null;
+  exponent: number | null;
+  state: "pending" | "queued" | "merged";
+}
+
+export interface DuplicateGroup {
+  canonical: DuplicateFormula;
+  members: DuplicateMember[];
+  pending: number;
+}
+
+export interface Duplicates {
+  groups: DuplicateGroup[];
+  formulas: number;
+  pending: number;
+  merged: number;
+  kept_separate: number;
+  writer: boolean;
+}
+
+export interface DuplicateDecision {
+  formula_id: number;
+  duplicate_of: number;
+  decision: "merge" | "separate";
+  how?: string;
+  factor?: number | null;
+  exponent?: number | null;
 }
 
 export interface Hypothesis {
@@ -275,13 +333,22 @@ export const lab = {
   }: {
     q?: string;
     family?: string;
+    shape?: string;
+    sort?: FormulaSort;
+    duplicates?: boolean;
     origin?: Origin | Origin[];
     db?: LabDb;
     limit?: number;
     offset?: number;
   } = {}) =>
     api<Formula[]>(
-      `/api/lab/formulas${qs({ limit: 100, offset: 0, ...o, origin: [origin ?? []].flat().join(",") })}`,
+      `/api/lab/formulas${qs({
+        limit: 100,
+        offset: 0,
+        ...o,
+        duplicates: o.duplicates === undefined ? undefined : String(o.duplicates),
+        origin: [origin ?? []].flat().join(","),
+      })}`,
     ),
   origins: (db?: LabDb) => api<OriginCounts>(`/api/lab/origins${qs({ db })}`),
   oeisList: (o: { q?: string; mine?: boolean; limit?: number; offset?: number } = {}) =>
@@ -300,6 +367,13 @@ export const lab = {
   formula: (id: Formula["id"], db?: LabDb) =>
     api<FormulaDetail>(`/api/lab/formulas/${encodeURIComponent(String(id))}${qs({ db })}`),
   families: (db?: LabDb) => api<Family[]>(`/api/lab/families${qs({ db })}`),
+  shapes: (db?: LabDb) => api<Shape[]>(`/api/lab/shapes${qs({ db })}`),
+  duplicates: (db?: LabDb) => api<Duplicates>(`/api/lab/duplicates${qs({ db })}`),
+  decideDuplicates: (decisions: DuplicateDecision[]) =>
+    api<{ batch: { id: string; n: number; error?: string }; writer: boolean }>("/api/lab/duplicates", {
+      method: "POST",
+      body: JSON.stringify({ decisions }),
+    }),
   hypotheses: (o: { status?: string; db?: LabDb } = {}) => api<Hypothesis[]>(`/api/lab/hypotheses${qs(o)}`),
   runs: () => api<Run[]>("/api/lab/runs"),
   run: (id: string) => api<RunWithRounds>(`/api/lab/runs/${id}`),
