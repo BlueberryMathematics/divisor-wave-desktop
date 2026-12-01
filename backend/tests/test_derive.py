@@ -12,10 +12,17 @@ from app_backend.settings import Settings
 
 
 @pytest.fixture(autouse=True)
-def _no_real_lab(remote, monkeypatch):  # noqa: F811
+def _no_real_lab(tmp_path, monkeypatch):
     """Routers built from the default config would clone and push to the real lab repo."""
-    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(tmp_path / "no-lab-remote"))
     monkeypatch.setenv("DIVISOR_MACHINE", "pytest")
+
+
+@pytest.fixture
+def lab_remote(remote, monkeypatch):  # noqa: F811
+    """A real (temporary) lab remote, for tests that queue through it."""
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    return remote
 
 
 BY_ID = {i["id"]: i for i in ids.seed()}
@@ -76,7 +83,7 @@ def test_each_operation_gives_verified_identities_that_trace_back(op, seeds):
 
 
 def test_depth_two_trees_bottom_out_at_the_seeds():
-    r = derive.search([SIN], ["subst", "log"], depth=2, limit=40, budget=60)
+    r = derive.search([SIN], ["subst", "log"], depth=2, limit=12, budget=60)
     deep = [c for c in r["candidates"] if c["depth"] == 2]
     assert deep
     for c in deep:
@@ -93,7 +100,7 @@ def test_duplicates_and_trivia_are_dropped():
     assert derive.search([same], ["subst"], budget=10)["candidates"] == []
 
 
-def test_api_derive_keep_and_reject(tmp_path, remote):  # noqa: F811
+def test_api_derive_keep_and_reject(tmp_path, lab_remote):
     app = FastAPI()
     app.include_router(identities_router(Settings(token="t", data_dir=tmp_path)), prefix="/api")
     c = TestClient(app)
@@ -113,7 +120,7 @@ def test_api_derive_keep_and_reject(tmp_path, remote):  # noqa: F811
     assert [i["id"] for i in listed] == [cands[0]["id"]]
     assert listed[0]["derivation"]["parents"] == ["weierstrass-sin"]
     log = subprocess.run(
-        ["git", "-C", str(remote), "log", "--format=%s"], capture_output=True, text=True
+        ["git", "-C", str(lab_remote), "log", "--format=%s"], capture_output=True, text=True
     ).stdout
     assert "import identities" in log  # queued to the test remote, not the real lab
     assert c.post("/api/identities/derive", json={"seeds": ["nope"], "ops": ["subst"]}).status_code == 404

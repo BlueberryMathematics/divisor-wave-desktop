@@ -6,7 +6,9 @@ builtins), since identities can arrive from other machines through the lab repo.
 
 import ast
 import contextlib
+import copy
 import functools
+import json
 import math
 import threading
 import time
@@ -272,6 +274,26 @@ def _serial(fn):
     return wrapped
 
 
+_MEMO: dict[str, dict] = {}
+_MEMO_MAX = 4096
+
+
+def _memo(fn):
+    """Same check, same answer: results are kept per process, keyed by the check's JSON."""
+
+    @functools.wraps(fn)
+    def wrapped(check, *args):
+        key = json.dumps([fn.__name__, check, [str(a) for a in args]], sort_keys=True, default=str)
+        if key not in _MEMO:
+            if len(_MEMO) >= _MEMO_MAX:
+                _MEMO.clear()
+            _MEMO[key] = fn(check, *args)
+        return copy.deepcopy(_MEMO[key])
+
+    return wrapped
+
+
+@_memo
 @_serial
 def run(check: dict) -> dict:
     """{"status": verified|failed|unverified, "max_error", "points": [...], "error"?}."""
@@ -305,6 +327,7 @@ def run(check: dict) -> dict:
 
 
 LINE_BUDGET = 6.0  # seconds
+SAMPLE_BUDGET = 4.0  # seconds per fingerprint
 
 
 def _default_line(check: dict) -> dict | None:
@@ -328,7 +351,7 @@ def _default_line(check: dict) -> dict | None:
 
 
 @_serial
-def line(check: dict) -> dict | None:
+def line(check: dict, budget: float = LINE_BUDGET) -> dict | None:
     """|LHS - RHS| (and both sides' real parts) along check["line"] = {var, from, to, n, fixed?}."""
     spec = (check.get("line") or _default_line(check)) if check else None
     if not spec:
@@ -344,7 +367,7 @@ def line(check: dict) -> dict | None:
     with contextlib.suppress(Exception):
         lhs(fixed | {var: a}), rhs(fixed | {var: a})
     # slow checks (nested sums) get fewer samples, so the detail view answers in seconds
-    n = max(3, min(n, int(LINE_BUDGET / max(time.monotonic() - started, 1e-6))))
+    n = max(3, min(n, int(budget / max(time.monotonic() - started, 1e-6))))
     xs, errs, ls, rs = [], [], [], []
     for i in range(n):
         t = a + (b - a) * i / (n - 1)
@@ -382,6 +405,7 @@ def symbolic(spec: dict | None) -> dict | None:
         return {"equal": None, "residual": f"{type(ex).__name__}: {ex}"[:200]}
 
 
+@_memo
 @_serial
 def sample(check: dict, var: str | None, values: list) -> dict:
     """Both sides at var = each value, other variables at the first check point: {"lhs": [...], "rhs": [...]}.
@@ -391,10 +415,14 @@ def sample(check: dict, var: str | None, values: list) -> dict:
     fixed = {k: _num(v) for k, v in pts[0].items() if k != var}
     names = set(fixed) | ({var} if var else set())
     out = {}
+    started = time.monotonic()
     for side in ("lhs", "rhs"):
         f = compile_expr(check[side], names)
         vals = []
         for v in values if var else [None]:
+            if time.monotonic() - started > SAMPLE_BUDGET:
+                vals.append(None)  # out of time: the rest count as unknown, not as different
+                continue
             try:
                 r = _num(f(fixed | ({var: _num(v)} if var else {})))
                 vals.append(complex(r) if mp.isfinite(r) else None)

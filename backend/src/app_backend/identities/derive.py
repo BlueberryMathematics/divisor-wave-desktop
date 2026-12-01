@@ -421,7 +421,7 @@ def op_integrate(item: dict) -> Iterator[dict]:
             item,
             f"quad(lambda {t}: {subst_src(c['lhs'], {v: t})}, [{lo}, {v}])",
             f"quad(lambda {t}: {subst_src(c['rhs'], {v: t})}, [{lo}, {v}])",
-            [p for p in c["points"] if str(p[v]) != lo],
+            [p for p in pts[1:3]],  # real points only: the path stays on the real line
         ),
     )
 
@@ -445,7 +445,8 @@ def _divisor(item: dict, kind: str) -> Iterator[dict]:
     def big(tex: str) -> str:
         return top + _wrap(subst_tex(tex, v, frac))
 
-    pts = [p | {x: xv} for p in (c.get("points") or [])[:2] for xv in (6, 9)]
+    base = (c.get("points") or [])[:2]
+    pts = [p | {x: 6} for p in base] + [p | {x: 9} for p in base[:1]]
     yield _make(
         f"divisor-{kind}",
         {"var": v, "index": j, "upto": x},

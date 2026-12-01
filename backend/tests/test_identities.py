@@ -15,10 +15,17 @@ from app_backend.settings import Settings
 
 
 @pytest.fixture(autouse=True)
-def _no_real_lab(remote, monkeypatch):  # noqa: F811
+def _no_real_lab(tmp_path, monkeypatch):
     """Routers built from the default config would clone and push to the real lab repo."""
-    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(tmp_path / "no-lab-remote"))
     monkeypatch.setenv("DIVISOR_MACHINE", "pytest")
+
+
+@pytest.fixture
+def lab_remote(remote, monkeypatch):  # noqa: F811
+    """A real (temporary) lab remote, for tests that queue through it."""
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    return remote
 
 
 # The paper's own mistakes, found by the numeric checks. If one of these starts passing,
@@ -105,7 +112,7 @@ def test_line_gives_an_error_curve():
     out = checks.line(by_id["reflection"]["check"])
     assert out and len(out["x"]) == len(out["error"]) >= 20
     assert max(e for e in out["error"] if e is not None) < 1e-10
-    slow = checks.line(by_id["eta-laplace"]["check"])  # nested sums: fewer samples, still a curve
+    slow = checks.line(by_id["eta-laplace"]["check"], budget=0.5)  # nested sums: fewer samples, still a curve
     assert slow and len(slow["x"]) >= 3
 
 
@@ -155,8 +162,8 @@ def test_api(tmp_path, monkeypatch):
     assert {i["id"] for i in failed} <= KNOWN_FAILURES
     q = c.get("/api/identities", params={"q": "duplication"}).json()["items"]
     assert "legendre-duplication" in {i["id"] for i in q}
-    one = c.get("/api/identities/eta-laplace").json()
+    one = c.get("/api/identities/weierstrass-gamma-from-2").json()
     assert one["rhs"] and isinstance(one["formulas"], list)
-    v = c.post("/api/identities/eta-laplace/verify").json()
+    v = c.post("/api/identities/weierstrass-gamma-from-2/verify").json()
     assert v["status"] == "failed" and v["line"]["x"]
     assert c.get("/api/identities/nope").status_code == 404

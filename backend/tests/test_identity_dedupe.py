@@ -14,10 +14,17 @@ from app_backend.settings import Settings
 
 
 @pytest.fixture(autouse=True)
-def _no_real_lab(remote, monkeypatch):  # noqa: F811
+def _no_real_lab(tmp_path, monkeypatch):
     """Routers built from the default config would clone and push to the real lab repo."""
-    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(tmp_path / "no-lab-remote"))
     monkeypatch.setenv("DIVISOR_MACHINE", "pytest")
+
+
+@pytest.fixture
+def lab_remote(remote, monkeypatch):  # noqa: F811
+    """A real (temporary) lab remote, for tests that queue through it."""
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    return remote
 
 
 BY_ID = {i["id"]: i for i in ids.seed()}
@@ -113,7 +120,7 @@ def test_decisions_reach_the_writer(tmp_path, remote):  # noqa: F811
     assert dedupe.duplicate_of(tester.main_db) == {"eta-dirichlet": "eta-cos-series"}
 
 
-def test_api(tmp_path):
+def test_api(tmp_path, lab_remote):
     app = FastAPI()
     app.include_router(identities_router(Settings(token="t", data_dir=tmp_path)), prefix="/api")
     c = TestClient(app)

@@ -115,12 +115,19 @@ def rows(db: Path) -> list[dict]:
         con.close()
 
 
-def upsert(db: Path, item: dict, *, verify: bool = True) -> dict:
+def upsert(db: Path, item: dict, *, verify: bool = True, cache: "Cache | None" = None) -> dict:
     """Writer only. Inserts or replaces one identity, re-running its check."""
     item = dict(item)
     item["id"] = item.get("id") or slug(item.get("name") or item.get("lhs", ""))
     item.setdefault("kind", "identity")
-    verdict = evaluate(item) if verify else {"status": "unverified", "max_error": None}
+    if not verify:
+        verdict = {"status": "unverified", "max_error": None}
+    elif cache and item.get("kind") != "definition" and (c := cache.get(item)):
+        verdict = {"status": c["status"], "max_error": c["max_error"], "error": c.get("error")}
+    else:
+        verdict = evaluate(item)
+        if cache and item.get("kind") != "definition":
+            cache.put(item, verdict, save=False)
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     values = {k: item.get(k) for k in PLAIN} | {
         "name": item.get("name", ""),
@@ -151,7 +158,7 @@ def upsert(db: Path, item: dict, *, verify: bool = True) -> dict:
     return {"id": item["id"], **verdict}
 
 
-def ensure(db: Path) -> int:
+def ensure(db: Path, cache: "Cache | None" = None) -> int:
     """Writer only: create the table and add the seed identities it lacks. Returns how many it added."""
     con = sqlite3.connect(db)
     try:
@@ -162,8 +169,10 @@ def ensure(db: Path) -> int:
     added = 0
     for item in seed():
         if item["id"] not in have:
-            upsert(db, item)
+            upsert(db, item, cache=cache)
             added += 1
+    if cache and added:
+        cache.save()
     return added
 
 

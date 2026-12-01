@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> None:
         store.import_sql(repo.path / "lab.sql", cfg.main_db)
         print("db from lab.sql:", store.counts(cfg.main_db), flush=True)
     origins.ensure(cfg.main_db)
-    if n := identities.ensure(cfg.main_db):
+    if n := identities.ensure(cfg.main_db, identities.Cache(cfg.data_dir / "identities" / "checks.json")):
         print(f"added {n} seed identities", flush=True)
         runs.publish_db(f"{cfg.machine}: {n} seed identities")
     # a run that was going when the machine stopped is over

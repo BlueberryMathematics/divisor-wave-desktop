@@ -35,7 +35,10 @@ CREATE TABLE IF NOT EXISTS identity_distinct (
 
 HOW = ("form", "values", "scaled", "substitution")
 SAMPLES = ["0.37+0.11j", "0.81+0.23j", "1.3+0.4j", "0.6", "2.2+0.7j"]
+S_SAMPLES = ["2.0", "2.7", "3.5", "2.4+1.3j", "3.1-0.8j"]
 INT_SAMPLES = [7, 12, 30]
+MAX_CANON_TEX = 400  # longer LaTeX skips SymPy and uses the check-code key
+MAX_CANON_OPS = 60
 SIMILAR = 0.6  # LaTeX similarity a values/scaled match also needs: same function is not same identity
 RTOL = 1e-8
 _LOCK = threading.Lock()
@@ -49,7 +52,14 @@ def _samples(item: dict) -> tuple[str | None, list]:
         return None, []
     if derive.is_integer_var(item, var):
         return var, INT_SAMPLES
-    return var, [complex(s) for s in SAMPLES]
+    pts = [
+        complex(str(p[var]).replace(" ", ""))
+        for p in (item.get("check") or {}).get("points") or []
+        if var in p
+    ]
+    # Dirichlet series and Euler products only converge for Re s > 1; sample where the check does
+    right = var == "s" or (pts and min(p.real for p in pts) >= 1)
+    return var, [complex(s) for s in (S_SAMPLES if right else SAMPLES)]
 
 
 def fingerprint(item: dict) -> dict | None:
@@ -139,7 +149,11 @@ def _canon(tex: str, var: str | None) -> str | None:
         from .. import canon
         from ..transpiler import parse
 
+        if len(tex) > MAX_CANON_TEX:
+            return None
         e = parse(tex, "latex")
+        if sp.count_ops(e) > MAX_CANON_OPS:  # canonicalising big trees costs far more than it finds
+            return None
         if var and var != "z":
             e = e.xreplace({s: sp.Symbol("z") for s in e.free_symbols if s.name == var})
         return "canon:" + canon.canon_key(e)

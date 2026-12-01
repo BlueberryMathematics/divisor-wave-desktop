@@ -287,7 +287,7 @@ def run_identities(
     start = time.time()
     rng = random.Random(cfg.run_id or None)
     index = dedupe.Index(index_path)
-    ids.ensure(db)
+    ids.ensure(db, ids.Cache(index_path.parent / "checks.json"))
     rounds_log.parent.mkdir(parents=True, exist_ok=True)
     for r in range(1, cfg.rounds + 1):
         if should_stop():
