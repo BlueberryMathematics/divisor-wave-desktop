@@ -121,11 +121,31 @@ def _ids(text: str | None) -> list[int]:
     return [int(i) for i in (text or "").split(",") if i.strip().isdigit()]
 
 
+SORTS = {
+    "new": "f.id DESC",
+    "old": "f.id ASC",
+    "score": "s.total IS NULL, s.total DESC, f.id DESC",
+    "name": "f.name COLLATE NOCASE, f.id",
+}
+
+
 def formulas(
-    db: Path, q: str = "", family: str = "", origin: tuple[str, ...] = (), limit: int = 100, offset: int = 0
+    db: Path,
+    q: str = "",
+    family: str = "",
+    origin: tuple[str, ...] = (),
+    ids: list[int] | None = None,
+    exclude: set[int] | None = None,
+    sort: str = "new",
+    limit: int = 100,
+    offset: int = 0,
 ) -> list[dict]:
     join, ocol, rcol = _origin_sql(_tables(db))
     where, params = ["f.kind != 'sequence'"], []
+    if ids is not None:  # ids come from the structural index, never from the request
+        where.append(f"f.id IN ({','.join(str(int(i)) for i in ids) or 'NULL'})")
+    if exclude:
+        where.append(f"f.id NOT IN ({','.join(str(int(i)) for i in exclude)})")
     if q:
         where.append("(f.name LIKE ? OR f.latex LIKE ? OR f.notes LIKE ? OR f.tags LIKE ?)")
         params += [f"%{q}%"] * 4
@@ -139,7 +159,7 @@ def formulas(
         "SELECT f.id, f.slug, f.name, f.family, f.latex, f.status, f.tags, f.source, f.notes, f.created, "
         f"s.total AS score, {ocol} AS origin, {rcol} AS origin_ref "
         f"FROM formulas f LEFT JOIN scores s ON s.formula_id = f.id {join} "
-        f"WHERE {' AND '.join(where)} ORDER BY f.id DESC LIMIT ? OFFSET ?"
+        f"WHERE {' AND '.join(where)} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?"
     )
     return _rows(db, sql, (*params, limit, offset))
 

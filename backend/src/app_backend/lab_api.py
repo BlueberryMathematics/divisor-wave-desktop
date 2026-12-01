@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .lab import engines, imports, oeis, origins, store
+from .lab import dedupe, engines, imports, oeis, origins, store
 from .lab.chat import ChatRequest, chat_events
 from .lab.config import load
 from .lab.repo import LabRepo
@@ -30,6 +30,19 @@ class OeisImport(BaseModel):
     anums: list[str] = Field(min_length=1, max_length=50)
     # None: mine when the entry mentions one of oeis_authors
     mine: bool | None = None
+
+
+class DedupeDecision(BaseModel):
+    formula_id: int
+    duplicate_of: int
+    decision: str = Field(pattern="^(merge|separate)$")
+    how: str | None = None
+    factor: float | None = None
+    exponent: float | None = None
+
+
+class DedupeRequest(BaseModel):
+    decisions: list[DedupeDecision] = Field(min_length=1, max_length=500)
 
 
 class OeisSearch(BaseModel):
@@ -111,11 +124,60 @@ def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
 
     @r.get("/formulas")
     def list_formulas(
-        q: str = "", family: str = "", origin: str = "", db: str = "shared", limit: int = 100, offset: int = 0
+        q: str = "",
+        family: str = "",
+        origin: str = "",
+        shape: str = "",
+        sort: str = "new",
+        duplicates: bool = True,
+        db: str = "shared",
+        limit: int = 100,
+        offset: int = 0,
     ):
-        return store.formulas(
-            pick_db(db), q=q, family=family, origin=parse_origin(origin), limit=min(limit, 500), offset=offset
+        path = pick_db(db)
+        if sort not in store.SORTS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"sort is one of {list(store.SORTS)}")
+        idx = dedupe.index(path)
+        rows = store.formulas(
+            path,
+            q=q,
+            family=family,
+            origin=parse_origin(origin),
+            ids=dedupe.shape_ids(path, shape) if shape else None,
+            exclude=dedupe.duplicate_ids(path) if not duplicates else None,
+            sort=sort,
+            limit=min(limit, 500),
+            offset=offset,
         )
+        merged, _ = dedupe.decisions(path)
+        return [
+            r
+            | {
+                "shape": (idx.get(r["id"]) or {}).get("family"),
+                "duplicate_of": dedupe.resolve(merged, r["id"]) if r["id"] in merged else None,
+            }
+            for r in rows
+        ]
+
+    @r.get("/shapes")
+    def list_shapes(db: str = "shared") -> list[dict]:
+        return dedupe.shapes(pick_db(db))
+
+    @r.get("/duplicates")
+    def list_duplicates(db: str = "shared") -> dict:
+        queued = imports.queued_dedupe(repo) if db == "shared" else {}
+        return dedupe.groups(pick_db(db), queued) | {"writer": cfg.writer}
+
+    @r.post("/duplicates")
+    def decide_duplicates(req: DedupeRequest) -> dict:
+        items = [d.model_dump() for d in req.decisions]
+        batch = imports.queue(cfg, repo, "dedupe", items, "dedupe")
+        if cfg.writer:  # queue already applied it here; other machines need lab.sql
+            runs.publish_db(f"{cfg.machine}: {len(items)} duplicate decision(s)")
+        return {
+            "batch": {k: batch.get(k) for k in ("id", "machine", "created", "error")} | {"n": len(items)},
+            "writer": cfg.writer,
+        }
 
     @r.get("/origins")
     def origin_counts(db: str = "shared") -> dict:
