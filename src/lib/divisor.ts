@@ -73,6 +73,24 @@ export function withScale(choice: ScaleChoice): Pick<PlotParams, "normalize" | "
   return { normalize: choice === "gamma", scale: "auto" };
 }
 
+/** One-click 3D looks: each sets only the view fields it names. */
+export const VIEW_PRESETS: { id: string; label: string; patch: Pick<PlotParams, "height" | "lighting"> }[] = [
+  { id: "poles", label: "Poles: tall + lit", patch: { height: 3, lighting: true } },
+  { id: "flat", label: "Flat", patch: { height: 1, lighting: false } },
+];
+
+export const activePreset = (p: Pick<PlotParams, "height" | "lighting">) =>
+  VIEW_PRESETS.find((v) => v.patch.height === p.height && v.patch.lighting === p.lighting)?.id ?? null;
+
+/** Short label for the view settings a plot was made with, e.g. "Γ · H3 · lit". */
+export function viewSummary(
+  p: Pick<PlotParams, "mode" | "normalize" | "scale" | "height" | "lighting">,
+): string {
+  const scale = { raw: "Raw", gamma: "Γ", log: "Log", soft: "Soft cap" }[scaleChoice(p)];
+  if (p.mode !== "3d") return scale;
+  return [scale, p.height !== 1 ? `H${p.height}` : "", p.lighting ? "lit" : ""].filter(Boolean).join(" · ");
+}
+
 export interface Plot {
   id: string;
   title: string;

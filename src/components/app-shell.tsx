@@ -7,6 +7,7 @@ import { BackendBadge } from "@/components/backend-badge";
 import {
   Activity,
   Brain,
+  Code2,
   FileCode,
   FileSearch,
   FileText,
@@ -51,6 +52,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = 
   { to: "/lab/oeis", label: "OEIS", icon: Globe },
   { to: "/papers", label: "Papers", icon: FileText },
   { to: "/green", label: "Green's theorem", icon: Sparkle },
+  { to: "/transpile", label: "Transpiler", icon: Code2 },
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/notes", label: "Notes", icon: NotebookPen },

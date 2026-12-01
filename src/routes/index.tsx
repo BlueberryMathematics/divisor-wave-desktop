@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/backend";
 import {
+  activePreset,
   COLORMAPS,
   type Colormap,
   type FunctionInfo,
@@ -33,6 +34,7 @@ import {
   stopRender,
   useApi,
   usePlotImage,
+  VIEW_PRESETS,
   withScale,
 } from "@/lib/divisor";
 import { fetchGrid, type Grid } from "@/lib/grid";
@@ -294,6 +296,18 @@ function PlotPage() {
           </Field>
           {params.mode === "3d" && (
             <>
+              <div className="flex flex-wrap gap-1.5">
+                {VIEW_PRESETS.map((v) => (
+                  <Button
+                    key={v.id}
+                    size="sm"
+                    variant={activePreset(params) === v.id ? "primary" : "secondary"}
+                    onClick={() => set(v.patch)}
+                  >
+                    {v.label}
+                  </Button>
+                ))}
+              </div>
               <SliderRow
                 label="Elevation"
                 value={params.elev}

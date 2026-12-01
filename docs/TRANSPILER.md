@@ -60,6 +60,10 @@ noncomputable def b (z : ℂ) (m β : ℝ) : ℝ :=
 - The parser reads back what the printer writes plus the common spellings (`∏ k in s, f`,
   `Finset.prod`, `Complex.abs`), not arbitrary Lean.
 
+The app's Transpiler tab marks Lean output "Syntactic only". Its "Check with Lean" button runs
+`lake env lean` on the output inside the project named by `DIVISOR_LEAN_PROJECT`
+(`/api/transpile/lean`), and is disabled while there's no such project.
+
 Checking for real means a Lean 4 + Mathlib project and `lake env lean` on the output, about 5 GB of
 Mathlib cache. That is a later step: it only matters once we want Lean to prove something, and type
 errors in printed definitions are what it would catch first.
