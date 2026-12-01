@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
-from app_backend.divisor.render import PlotRequest, surface
+from app_backend.divisor.render import PlotRequest, shrink_grid, surface, surface_bytes
 from app_backend.settings import Settings
 
 AUTH = {"Authorization": "Bearer t"}
@@ -62,3 +62,84 @@ def test_snapshot_files_a_gpu_png_in_the_gallery(client):
     assert plot["params"]["renderer"] == "gpu"
     assert client.get(f"/api/plots/{plot['id']}/image", headers=AUTH).content == png
     assert snap(b"x").status_code == 422
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+
+def save_live(client, body, grid):
+    form = {"params": json.dumps(body)}
+    files = {"file": ("a.png", PNG), "grid": ("g.bin", grid)}
+    return client.post("/api/plots/snapshot", headers=AUTH, data=form, files=files)
+
+
+def test_gpu_plot_with_grid_reopens_without_recompute(client, tmp_path):
+    body = {"function": "2", "normalize": True, "camera": [1, 2, 3, 0, 0, 0.5], **SMALL}
+    grid = client.post("/api/grid", headers=AUTH, json=body).content
+    r = save_live(client, body, grid)
+    assert r.status_code == 201, r.text
+    plot = r.json()
+    assert plot["interactive"] and plot["params"]["renderer"] == "gpu"
+    assert plot["params"]["camera"] == [1, 2, 3, 0, 0, 0.5]
+    stored = tmp_path / "plots" / f"{plot['id']}.grid"
+    assert stored.is_file() and stored.stat().st_size < len(grid)
+    back = client.get(f"/api/plots/{plot['id']}/grid", headers=AUTH)
+    assert back.status_code == 200 and back.content == grid
+    assert client.get("/api/plots", headers=AUTH).json()[0]["interactive"]
+
+    # The grid file gone: recomputed from the params, same surface.
+    stored.unlink()
+    again = client.get(f"/api/plots/{plot['id']}/grid", headers=AUTH)
+    assert again.status_code == 200 and parse(again.content)[1].size == parse(grid)[1].size
+
+    assert client.delete(f"/api/plots/{plot['id']}", headers=AUTH).status_code == 204
+    assert client.get(f"/api/plots/{plot['id']}/grid", headers=AUTH).status_code == 404
+
+
+def test_grid_endpoint_refuses_matplotlib_plots_and_bad_grids(client):
+    r = save_live(client, {"function": "2", **SMALL}, b"\x10\x00\x00\x00{}")
+    assert r.status_code == 422
+    snap = client.post(
+        "/api/plots/snapshot",
+        headers=AUTH,
+        data={"params": json.dumps({"function": "2", **SMALL})},
+        files={"file": ("a.png", PNG)},
+    ).json()
+    assert not snap["interactive"]
+    assert client.get("/api/plots/nope/grid", headers=AUTH).status_code == 404
+
+
+def test_save_view_updates_thumbnail_and_camera(client, tmp_path):
+    body = {"function": "2", **SMALL}
+    plot = save_live(client, body, client.post("/api/grid", headers=AUTH, json=body).content).json()
+    new_png = PNG + b"new"
+    r = client.put(
+        f"/api/plots/{plot['id']}/view",
+        headers=AUTH,
+        data={"camera": json.dumps([4, 5, 6, 0, 0, 0])},
+        files={"file": ("a.png", new_png)},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["params"]["camera"] == [4, 5, 6, 0, 0, 0] and r.json()["interactive"]
+    assert (tmp_path / "plots" / f"{plot['id']}.png").read_bytes() == new_png
+    bad = client.put(
+        f"/api/plots/{plot['id']}/view",
+        headers=AUTH,
+        data={"camera": "[1, 2]"},
+        files={"file": ("a.png", new_png)},
+    )
+    assert bad.status_code == 422
+
+
+def test_shrink_grid_caps_large_grids():
+    req = PlotRequest(function="2", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=0.05)
+    blob = surface_bytes(req, "x")
+    head, data = parse(blob)
+    small = shrink_grid(blob, max_points=head["nx"] * head["ny"] // 4)
+    h2, d2 = parse(small)
+    assert h2["nx"] * h2["ny"] <= head["nx"] * head["ny"] // 4 and d2.size == h2["nx"] * h2["ny"]
+    assert h2["x"][0] == head["x"][0] and h2["x"][1] <= head["x"][1]
+    np.testing.assert_array_equal(
+        d2.reshape(h2["ny"], h2["nx"])[0], data.reshape(head["ny"], head["nx"])[0, ::2]
+    )
+    assert shrink_grid(blob) == blob

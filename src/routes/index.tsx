@@ -30,6 +30,7 @@ import {
   renderPlot,
   SCALE_CHOICES,
   saveSnapshot,
+  saveView,
   scaleChoice,
   stopRender,
   useApi,
@@ -37,7 +38,7 @@ import {
   VIEW_PRESETS,
   withScale,
 } from "@/lib/divisor";
-import { fetchGrid, type Grid } from "@/lib/grid";
+import { fetchGrid, fetchSavedGrid, type Grid } from "@/lib/grid";
 import { selection } from "@/lib/plot-source";
 import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
 import { usePlot } from "@/stores/plot";
@@ -54,6 +55,31 @@ function PlotPage() {
   const [saving, setSaving] = useState(false);
   const gpuRef = useRef<GpuPlotHandle>(null);
   const gpu = params.renderer === "gpu";
+  // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
+  // render waiting to be filed in the gallery once it's drawn.
+  const [savedCamera, setSavedCamera] = useState<number[] | null>(null);
+  const gridFor = useRef<string | null>(null);
+  const tried = useRef<string | null>(null);
+  const pending = useRef<{ grid: Grid; params: typeof params; at: number } | null>(null);
+
+  // A GPU plot opened from the gallery (or still current from last time): its stored grid, no recompute.
+  useEffect(() => {
+    if (!gpu || !current || tried.current === current) return;
+    tried.current = current;
+    let cancelled = false;
+    fetchSavedGrid(current)
+      .then((g) => {
+        if (cancelled) return;
+        gridFor.current = current;
+        setSavedCamera(usePlot.getState().params.camera ?? null);
+        setGrid(g);
+      })
+      .catch(() => {}); // not a GPU plot: nothing to reopen
+    return () => {
+      cancelled = true;
+      if (gridFor.current !== current) tried.current = null;
+    };
+  }, [gpu, current]);
   const navigate = useNavigate();
 
   const selected = picker.source === "library" ? functions?.find((f) => f.id === params.function) : undefined;
@@ -94,8 +120,12 @@ function PlotPage() {
     setElapsed(0);
     setStarted({ at, expected: expectedSeconds(params.function, points) });
     try {
-      if (gpu) setGrid(await fetchGrid(params));
-      else {
+      if (gpu) {
+        const g = await fetchGrid(params);
+        pending.current = { grid: g, params, at };
+        setSavedCamera(null);
+        setGrid(g);
+      } else {
         const plot = await renderPlot(params);
         recordRender(params.function, points, (Date.now() - at) / 1000);
         setCurrent(plot.id);
@@ -109,14 +139,37 @@ function PlotPage() {
     }
   };
 
-  const exportPng = async () => {
-    if (!gpuRef.current) return;
+  // Every GPU render goes to the gallery as a live plot: thumbnail, grid and camera.
+  const fileRender = async (drawn: Grid) => {
+    const job = pending.current;
+    const view = gpuRef.current;
+    if (!job || job.grid !== drawn || !view) return;
+    pending.current = null;
+    try {
+      const plot = await saveSnapshot(
+        { ...job.params, camera: view.camera() },
+        await view.snapshot(1),
+        drawn.raw,
+      );
+      recordRender(job.params.function, gridPoints(job.params), (Date.now() - job.at) / 1000);
+      gridFor.current = plot.id;
+      tried.current = plot.id;
+      setCurrent(plot.id);
+    } catch (e) {
+      toast.error("Couldn't save the plot to the gallery", { description: String(e) });
+    }
+  };
+
+  // Re-frames the gallery plot at the current camera, with a 2x thumbnail.
+  const saveCurrentView = async () => {
+    const view = gpuRef.current;
+    if (!view || !current || gridFor.current !== current) return;
     setSaving(true);
     try {
-      const plot = await saveSnapshot(params, await gpuRef.current.snapshot(2));
-      toast.success("Saved to the gallery", { description: plot.title });
+      const plot = await saveView(current, await view.snapshot(2), view.camera());
+      toast.success("View saved", { description: plot.title });
     } catch (e) {
-      toast.error("Couldn't export the PNG", { description: String(e) });
+      toast.error("Couldn't save the view", { description: String(e) });
     } finally {
       setSaving(false);
     }
@@ -164,8 +217,8 @@ function PlotPage() {
         ) : (
           <div className="flex items-center gap-2">
             {gpu && grid && (
-              <Button variant="secondary" onClick={exportPng} disabled={saving}>
-                {saving ? <Spinner size="sm" /> : <Download />} Export PNG
+              <Button variant="secondary" onClick={saveCurrentView} disabled={saving || !current}>
+                {saving ? <Spinner size="sm" /> : <Download />} Save view
               </Button>
             )}
             <Button onClick={render} disabled={!ready || tooBig || badRange || nothing}>
@@ -204,6 +257,8 @@ function PlotPage() {
         <GpuPlot
           ref={gpuRef}
           grid={grid}
+          camera={savedCamera}
+          onDrawn={fileRender}
           view={{
             mode: params.mode,
             colormap: params.colormap,

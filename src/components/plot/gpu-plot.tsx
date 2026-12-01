@@ -16,6 +16,18 @@ export interface GpuView {
 export interface GpuPlotHandle {
   /** The current view as a PNG at `scale` x the on-screen size, title included. */
   snapshot: (scale?: number) => Promise<Blob>;
+  /** Camera position xyz then orbit target xyz, as saved with a gallery plot. */
+  camera: () => number[];
+}
+
+interface GpuPlotProps {
+  grid: Grid;
+  view: GpuView;
+  /** A saved camera to open at instead of elev/azim. Applied when it changes. */
+  camera?: number[] | null;
+  /** Called once a new grid has been drawn. */
+  onDrawn?: (grid: Grid) => void;
+  className?: string;
 }
 
 const BOX = 5; // matplotlib's set_box_aspect((5, 5, height))
@@ -63,8 +75,8 @@ function label(T: Three, text: string, px = 34, color = "#c9ced8") {
 }
 
 /** The GPU renderer: the backend's grid drawn with three.js on WebGPU, falling back to WebGL2. */
-export const GpuPlot = forwardRef<GpuPlotHandle, { grid: Grid; view: GpuView; className?: string }>(
-  function GpuPlot({ grid, view, className }, ref) {
+export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
+  function GpuPlot({ grid, view, camera, onDrawn, className }, ref) {
     const host = useRef<HTMLDivElement>(null);
     const state = useRef<{
       T: Three;
@@ -76,7 +88,18 @@ export const GpuPlot = forwardRef<GpuPlotHandle, { grid: Grid; view: GpuView; cl
     const [backend, setBackend] = useState<string>("");
     const [error, setError] = useState<string | null>(null);
 
+    const drawnCb = useRef(onDrawn);
+    drawnCb.current = onDrawn;
+    const drawn = useRef<Grid | null>(null);
+
     useImperativeHandle(ref, () => ({
+      camera: () => {
+        const s = state.current;
+        if (!s) return [];
+        const t = (s.controls as unknown as { target: { x: number; y: number; z: number } }).target;
+        const p = s.camera.position;
+        return [p.x, p.y, p.z, t.x, t.y, t.z].map((v) => Number(v.toFixed(4)));
+      },
       snapshot: async (scale = 2) => {
         const s = state.current;
         if (!s) throw new Error("Nothing rendered yet");
@@ -106,7 +129,13 @@ export const GpuPlot = forwardRef<GpuPlotHandle, { grid: Grid; view: GpuView; cl
         }
         ctx.putImageData(img, 0, titleH);
         ctx.fillStyle = "#e6e8ee";
-        ctx.font = `${Math.round(18 * scale)}px system-ui, sans-serif`;
+        let font = Math.round(18 * scale);
+        ctx.font = `${font}px system-ui, sans-serif`;
+        const fit = ctx.measureText(grid.title).width;
+        if (fit > w * 0.94) {
+          font = Math.max(8, Math.floor((font * w * 0.94) / fit));
+          ctx.font = `${font}px system-ui, sans-serif`;
+        }
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(grid.title, w / 2, titleH / 2);
@@ -331,7 +360,25 @@ export const GpuPlot = forwardRef<GpuPlotHandle, { grid: Grid; view: GpuView; cl
         (s.controls as unknown as { enableRotate: boolean }).enableRotate = is3d;
         s.camera.lookAt(target);
       }
+      if (drawn.current !== grid) {
+        drawn.current = grid;
+        const g = grid;
+        requestAnimationFrame(() => requestAnimationFrame(() => drawnCb.current?.(g)));
+      }
     }, [grid, view, ready]);
+
+    useEffect(() => {
+      const s = state.current;
+      if (!s || !ready || camera?.length !== 6) return;
+      const [px, py, pz, tx, ty, tz] = camera as [number, number, number, number, number, number];
+      s.camera.position.set(px, py, pz);
+      (s.controls as unknown as { target: { set: (x: number, y: number, z: number) => void } }).target.set(
+        tx,
+        ty,
+        tz,
+      );
+      s.controls.update();
+    }, [camera, ready]);
 
     return (
       <div className={className}>

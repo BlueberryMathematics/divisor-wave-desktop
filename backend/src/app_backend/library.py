@@ -3,6 +3,7 @@
 import json
 import threading
 import uuid
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,17 +17,52 @@ class Plot(BaseModel):
     title: str
     created: datetime
     params: PlotRequest
+    # A GPU plot with its grid saved, so the gallery can reopen it as a rotatable 3D view.
+    interactive: bool = False
 
 
 class PlotStore:
-    """One PNG plus one JSON sidecar per plot."""
+    """One PNG plus one JSON sidecar per plot, and a zlib'd float32 grid for interactive GPU plots."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
 
-    def add(self, png: bytes, title: str, params: PlotRequest) -> Plot:
-        plot = Plot(id=uuid.uuid4().hex[:12], title=title, created=datetime.now(UTC), params=params)
+    def add(self, png: bytes, title: str, params: PlotRequest, grid: bytes | None = None) -> Plot:
+        plot = Plot(
+            id=uuid.uuid4().hex[:12],
+            title=title,
+            created=datetime.now(UTC),
+            params=params,
+            interactive=grid is not None,
+        )
+        if grid is not None:
+            (self.root / f"{plot.id}.grid").write_bytes(zlib.compress(grid, 6))
+        (self.root / f"{plot.id}.png").write_bytes(png)
+        (self.root / f"{plot.id}.json").write_text(plot.model_dump_json())
+        return plot
+
+    def get(self, plot_id: str) -> Plot | None:
+        path = self.root / f"{plot_id}.json"
+        if not plot_id.isalnum() or not path.is_file():
+            return None
+        return Plot.model_validate_json(path.read_text())
+
+    def grid(self, plot_id: str) -> bytes | None:
+        path = self.root / f"{plot_id}.grid"
+        if not plot_id.isalnum() or not path.is_file():
+            return None
+        try:
+            return zlib.decompress(path.read_bytes())
+        except zlib.error:
+            return None
+
+    def update_view(self, plot_id: str, png: bytes, camera: list[float] | None) -> Plot | None:
+        """A new thumbnail and saved camera for a plot, as re-framed in the GPU view."""
+        plot = self.get(plot_id)
+        if plot is None:
+            return None
+        plot = plot.model_copy(update={"params": plot.params.model_copy(update={"camera": camera})})
         (self.root / f"{plot.id}.png").write_bytes(png)
         (self.root / f"{plot.id}.json").write_text(plot.model_dump_json())
         return plot
@@ -48,7 +84,7 @@ class PlotStore:
         if not plot_id.isalnum():
             return False
         found = False
-        for suffix in (".png", ".json"):
+        for suffix in (".png", ".json", ".grid"):
             path = self.root / f"{plot_id}{suffix}"
             if path.exists():
                 path.unlink()

@@ -1,6 +1,7 @@
 """Routes for functions, plots and the user function library."""
 
 import asyncio
+import json
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse, Response
@@ -8,7 +9,14 @@ from pydantic import BaseModel, Field
 
 from .divisor import compute, expr, green
 from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
-from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients, surface_bytes
+from .divisor.render import (
+    FUNCTION_NAMES,
+    Coefficients,
+    PlotRequest,
+    auto_coefficients,
+    shrink_grid,
+    surface_bytes,
+)
 from .divisor.render_proc import Renderer, RenderStopped
 from .lab.config import load as load_lab_config
 from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
@@ -164,21 +172,65 @@ def divisor_router(settings: Settings) -> APIRouter:
         except Exception as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Grid failed: {exc}") from exc
 
+    async def _png(file: UploadFile) -> bytes:
+        png = await file.read()
+        if not png.startswith(b"\x89PNG"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Not a PNG")
+        return png
+
     @api.post("/plots/snapshot", status_code=status.HTTP_201_CREATED)
     async def save_snapshot(
         params: str = Form(...),
         file: UploadFile = File(...),  # noqa: B008
+        grid: UploadFile | None = File(None),  # noqa: B008
     ) -> Plot:
-        """A PNG the GPU renderer exported, filed in the gallery like a matplotlib render."""
+        """A GPU render filed in the gallery: its PNG, and with `grid` (the `/grid` bytes) a live 3D plot."""
         try:
             req = PlotRequest.model_validate_json(params).model_copy(update={"renderer": "gpu"})
         except ValueError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
-        png = await file.read()
-        if not png.startswith(b"\x89PNG"):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Not a PNG")
+        png = await _png(file)
+        blob = None
+        if grid is not None:
+            try:
+                blob = shrink_grid(await grid.read())
+            except (ValueError, KeyError, TypeError) as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Bad grid: {exc}") from exc
         name, _, latex = resolve(req.function, req.latex)
-        return plots.add(png, name, req.model_copy(update={"latex": latex}))
+        return plots.add(png, name, req.model_copy(update={"latex": latex}), blob)
+
+    @api.get("/plots/{plot_id}/grid")
+    def saved_grid(plot_id: str) -> Response:
+        """A GPU plot's stored grid, or the same grid recomputed from its params if the file is gone."""
+        plot = plots.get(plot_id)
+        if plot is None or plot.params.renderer != "gpu":
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No GPU plot")
+        blob = plots.grid(plot_id)
+        if blob is None:
+            name, formula, _ = resolve(plot.params.function, plot.params.latex)
+            try:
+                blob = surface_bytes(plot.params, name, formula)
+            except Exception as exc:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Grid failed: {exc}") from exc
+        return Response(blob, media_type="application/octet-stream")
+
+    @api.put("/plots/{plot_id}/view")
+    async def save_view(
+        plot_id: str,
+        file: UploadFile = File(...),  # noqa: B008
+        camera: str | None = Form(None),
+    ) -> Plot:
+        """Re-frames a GPU plot: a new thumbnail and the camera it reopens at."""
+        try:
+            cam = None if camera is None else [float(v) for v in json.loads(camera)]
+            if cam is not None and len(cam) != 6:
+                raise ValueError("camera needs 6 numbers")
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        plot = plots.update_view(plot_id, await _png(file), cam)
+        if plot is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
+        return plot
 
     @api.post("/green")
     def green_theorem(req: green.GreenRequest) -> dict:
