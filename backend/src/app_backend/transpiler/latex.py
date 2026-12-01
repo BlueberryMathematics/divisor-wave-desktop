@@ -98,7 +98,7 @@ class _Printer(LatexPrinter):
         out = self._print(e.function)
         if isinstance(e.function, sp.Add):
             out = rf"\left({out}\right)"
-        for var, lo, hi in reversed(e.limits):
+        for var, lo, hi in e.limits:  # limits run innermost first
             out = rf"\{cmd}_{{{self._print(var)}={self._print(lo)}}}^{{{self._print(hi)}}} {out}"
         return out
 

@@ -31,7 +31,7 @@ parameter.
 | Python / NumPy | the renderer, user functions, the lab's Python | `mathlab.python_to_sympy` | `mathlab.to_numpy_source` | now (wraps existing) |
 | SymPy source | debugging, agents, notebooks | `sympy.sympify` | `sympy.srepr` / `str` | now (free) |
 | pseudolang | a plain notation people and small models can read and write without LaTeX | own parser | own printer | now (new, defined in `pseudolang.md`) |
-| Lean 4 / Mathlib | definitions and statements, later proofs | own parser for the subset we print | own printer with type inference | now, syntactic only |
+| Lean 4 / Mathlib | definitions and statements, later proofs | own parser for the subset we print | own printer with type inference | now; elaborates against Mathlib when a Lean project is set up |
 | Mathematica | OEIS `%t` programs, Wolfram-sourced papers | own reader: `Product[f, {k, a, b}]`, implicit multiplication, `If`, `Piecewise`, `Log[b, x]`, `DivisorSigma`, `EulerPhi`, `MoebiusMu`, `PrimePi`, `Prime` | own printer | done, expression level |
 | Maple | OEIS `%p` programs (the most common program in old entries) | own reader: `mul`/`product`, `add`/`sum`, `piecewise`, `GAMMA`, `lnGAMMA`, `numtheory[tau/sigma/phi/mobius/pi]` with or without the prefix, `ithprime`, `a := n -> ...` | own printer | done, expression level |
 | PARI/GP | OEIS `(PARI)` programs, the most common modern one | own reader: `prod(k = a, b, f)`, `sum`, `if`, `lngamma`, `numdiv`, `sigma`, `eulerphi`, `moebius`, `primepi`, `prime`, `a(n) = ...` | own printer (rewrites `sec`/`csc` it lacks) | done, expression level |
@@ -42,8 +42,8 @@ parameter.
 
 ## Lean
 
-Output is Lean 4 with Mathlib names and notation, and it is **syntactic only**: no Lean toolchain runs
-here, so nothing checks that it elaborates. The printer infers a type for every node (ℕ for bounds,
+Output is Lean 4 with Mathlib names and notation. Transpiling doesn't run Lean, so the output is
+marked syntactic until it is checked (below). The printer infers a type for every node (ℕ for bounds,
 ℝ for `x`, `y`, `m`, `|·|`, ℂ for `z` and anything touching it) and inserts casts where an ℕ or ℝ
 meets ℂ:
 
@@ -57,16 +57,28 @@ noncomputable def b (z : ℂ) (m β : ℝ) : ℝ :=
 - `⌊x⌋₊` (`Nat.floor`) for upper bounds, since `Finset.Icc` needs ℕ; `⌊x⌋` (`Int.floor`) elsewhere.
 - `Complex.sin`, `Complex.Gamma`, `riemannZeta`, `Complex.exp`, `Complex.log`; `‖w‖` for the modulus
   (Mathlib deprecated `Complex.abs` for the norm).
+- A big-operator body looser than `*` gets brackets: Mathlib reads the body at precedence 67, so
+  `∏ k ∈ s, 1 - w` would mean `(∏ k ∈ s, 1) - w`.
+- Where Mathlib has no name, the printer rewrites: `sec`/`csc` as `1 / cos`, `1 / sin`; complex
+  `arcsin`/`arccos` in logs; complex `sign` as `w / ‖w‖`; `min`/`max` pinned to ℝ. `erf` and any
+  undefined function are declared `opaque … : ℂ → ℂ` above the definition.
 - The parser reads back what the printer writes plus the common spellings (`∏ k in s, f`,
   `Finset.prod`, `Complex.abs`), not arbitrary Lean.
 
-The app's Transpiler tab marks Lean output "Syntactic only". Its "Check with Lean" button runs
-`lake env lean` on the output inside the project named by `DIVISOR_LEAN_PROJECT`
-(`/api/transpile/lean`), and is disabled while there's no such project.
+**Checking.** The Transpiler tab's "Check with Lean" button (`/api/transpile/lean`) runs
+`lake env lean` on the output inside a Lean 4 + Mathlib project: `DIVISOR_LEAN_PROJECT`, else
+`~/.divisor-wave/lean` (a folder or a symlink). Without one the button is disabled and the output stays
+"Syntactic only". To set one up (about 6 GB, most of it Mathlib's prebuilt cache):
 
-Checking for real means a Lean 4 + Mathlib project and `lake env lean` on the output, about 5 GB of
-Mathlib cache. That is a later step: it only matters once we want Lean to prove something, and type
-errors in printed definitions are what it would catch first.
+```bash
+curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain none
+~/.elan/bin/lake +leanprover-community/mathlib4:lean-toolchain new divisor-lean math
+ln -s "$PWD/divisor-lean" ~/.divisor-wave/lean
+```
+
+`lake new … math` fetches the cache itself. A check takes about 15 s (loading Mathlib dominates).
+`test_lean_output_elaborates` elaborates every catalog formula plus the edge cases in one file
+whenever a project is present, and is skipped otherwise.
 
 ## Sources of formulas
 
@@ -101,8 +113,13 @@ functions) and Lean (`ArithmeticFunction.sigma`, `Nat.totient`, `ArithmeticFunct
 `def f(n)`, Lean `def f (n : ℕ) : ℤ` with ℕ-valued functions cast to ℤ so subtraction isn't truncated.
 Tested by writing the same sequences in all four OEIS-facing languages and comparing exact values.
 
+**Done since** (the third round): Lean elaboration against Mathlib, the fixes it forced (big-operator
+precedence, names Mathlib lacks, literal bounds pinned to ℕ, `n ^ z` typed ℂ, `≠`/`≤`), and nested
+products whose inner bound uses the outer index (`k` up to `2n`), which every printer had written
+inside out.
+
 **Later**
-- Lean checking with a Mathlib toolchain, once there's something to prove.
+- Lean statements and proofs (`theorem … := by …`), now that definitions elaborate.
 - Statement-level OEIS programs: `for` loops, `vector(...)`, `Table[...]`, `seq(...)`, `isprime` tests,
   and fetching an entry's `%p`/`%t`/`(PARI)` lines straight into the lab.
 - LaTeX for the number-theory functions (`\tau(n)`, `\sigma_k(n)`, `\varphi(n)`, `\mu(n)`): `\pi(n)` collides

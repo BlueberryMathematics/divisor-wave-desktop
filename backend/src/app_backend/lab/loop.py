@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import dedupe
 from .prompts import PROPOSE, REVIEW, SYSTEM, THEMES, VIETE
 from .store import lab_call
 
@@ -81,9 +82,23 @@ def pick_seed(db: Path, salt: int) -> dict:
     return dict(random.Random(salt).choice(rows))
 
 
+def _near_duplicate(db: Path, latex: str) -> dict | None:
+    """The canonical formula a proposal repeats (same form, values, or up to a factor or exponent)."""
+    import mathlab
+
+    try:
+        return dedupe.check(db, mathlab.latex_to_sympy(latex))
+    except Exception:  # noqa: BLE001 - unparseable: the add below reports it
+        return None
+
+
 def test_proposal(db: Path, p: dict, r: int, seed_id, source: str) -> dict:
     """Add, score and test one proposal. Shared by the loop and the orchestrator's CLI."""
-    res = lab_call(
+    if near := _near_duplicate(db, p["latex"]):
+        res = {"duplicate_of": {"id": near["id"]}, "near": near}
+    else:
+        res = None
+    res = res or lab_call(
         db,
         "add",
         "--latex",
@@ -112,6 +127,8 @@ def test_proposal(db: Path, p: dict, r: int, seed_id, source: str) -> dict:
     if res.get("duplicate_of"):  # old formula, but the prediction may be new: test it anyway
         fid = res["duplicate_of"]["id"]
         o["duplicate_of"] = fid
+        if near := res.get("near"):
+            o["near"] = {k: near[k] for k in ("how", "factor", "exponent")}
     else:
         fid = res["id"]
         o["id"] = fid
@@ -136,7 +153,9 @@ def test_proposal(db: Path, p: dict, r: int, seed_id, source: str) -> dict:
                 detail=(t.get("results") or [{}])[0].get("detail"),
             )
     o["outcome"] = (
-        f"duplicate of id {fid}" if o.get("duplicate_of") else f"added id {fid}, score {o.get('score')}"
+        f"duplicate of id {fid}" + (f" ({o['near']['how']})" if o.get("near") else "")
+        if o.get("duplicate_of")
+        else f"added id {fid}, score {o.get('score')}"
     ) + (f", {pred} {o['verdict']}" if o.get("verdict") else "")
     return o
 

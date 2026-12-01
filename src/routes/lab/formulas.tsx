@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
 import { Globe, Search } from "@/components/icons";
+import { DuplicateReview } from "@/components/lab/duplicate-review";
 import { JsonBlock, StatusBadge, TexText } from "@/components/lab/lab-bits";
 import { OeisStateBadge, OriginBadge, OriginPills, OriginRef } from "@/components/lab/origin-bits";
 import { Tex } from "@/components/tex";
@@ -15,12 +16,14 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { Tab, Tabs, TabsList, TabsPanel } from "@/components/ui/tabs";
 import { useBackend } from "@/lib/backend";
 import { useDebounced } from "@/lib/debounce";
 import {
   type Family,
   type Formula,
+  type FormulaSort,
   type FormulaDetail,
   type Hypothesis,
   type LabDb,
@@ -29,6 +32,7 @@ import {
   type Origin,
   type OriginCounts,
   oeisUrl,
+  type Shape,
   sortHypotheses,
 } from "@/lib/lab";
 import { cn } from "@/lib/utils";
@@ -48,6 +52,12 @@ export const Route = createFileRoute("/lab/formulas")({
 });
 
 const PAGE = 100;
+const SORT_ITEMS: Record<FormulaSort, string> = {
+  new: "Newest first",
+  old: "Oldest first",
+  score: "Best score",
+  name: "Name",
+};
 const ALL = "__all";
 
 function FormulasPage() {
@@ -78,12 +88,16 @@ function FormulasPage() {
         <TabsList>
           <Tab value="formulas">Formulas</Tab>
           <Tab value="hypotheses">Hypotheses</Tab>
+          <Tab value="duplicates">Find duplicates</Tab>
         </TabsList>
         <TabsPanel value="formulas">
           <FormulaBrowser db={db} />
         </TabsPanel>
         <TabsPanel value="hypotheses">
           <HypothesisList db={db} />
+        </TabsPanel>
+        <TabsPanel value="duplicates">
+          <DuplicateReview db={db} />
         </TabsPanel>
       </Tabs>
     </Page>
@@ -96,6 +110,10 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   const query = useDebounced(q);
   const [family, setFamily] = useState(ALL);
   const [families, setFamilies] = useState<Family[]>([]);
+  const [shape, setShape] = useState(ALL);
+  const [shapes, setShapes] = useState<Shape[]>([]);
+  const [sort, setSort] = useState<FormulaSort>("new");
+  const [hideDuplicates, setHideDuplicates] = useState(false);
   const [rows, setRows] = useState<Formula[]>([]);
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -112,6 +130,7 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   useEffect(() => {
     if (!ready) return;
     lab.families(db).then(setFamilies, () => setFamilies([]));
+    lab.shapes(db).then(setShapes, () => setShapes([]));
     lab.origins(db).then(setCounts, () => setCounts(null));
   }, [ready, db]);
 
@@ -121,6 +140,9 @@ function FormulaBrowser({ db }: { db: LabDb }) {
       const page = await lab.formulas({
         q: query.trim() || undefined,
         family: family === ALL ? undefined : family,
+        shape: shape === ALL ? undefined : shape,
+        sort,
+        duplicates: hideDuplicates ? false : undefined,
         origin,
         db,
         limit: PAGE,
@@ -140,7 +162,7 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   useEffect(() => {
     if (!ready) return;
     void fetchPage(0);
-  }, [ready, query, family, origin, db]);
+  }, [ready, query, family, shape, sort, hideDuplicates, origin, db]);
 
   const firstDb = useRef(db);
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear the selection when the database switches
@@ -150,8 +172,12 @@ function FormulaBrowser({ db }: { db: LabDb }) {
   }, [db]);
 
   const familyItems = useMemo(
-    () => ({ [ALL]: "All families", ...Object.fromEntries(families.map((f) => [f.family, f.family])) }),
+    () => ({ [ALL]: "All generators", ...Object.fromEntries(families.map((f) => [f.family, f.family])) }),
     [families],
+  );
+  const shapeItems = useMemo(
+    () => ({ [ALL]: "All families", ...Object.fromEntries(shapes.map((s) => [s.family, s.family])) }),
+    [shapes],
   );
 
   return (
@@ -177,10 +203,21 @@ function FormulaBrowser({ db }: { db: LabDb }) {
             aria-label="Search formulas"
           />
         </div>
-        <Select items={familyItems} value={family} onValueChange={(v) => setFamily((v as string) ?? ALL)}>
-          <SelectTrigger size="sm" aria-label="Family" />
+        <Select items={shapeItems} value={shape} onValueChange={(v) => setShape((v as string) ?? ALL)}>
+          <SelectTrigger size="sm" aria-label="Family" className="w-44" />
           <SelectContent>
             <SelectItem value={ALL}>All families</SelectItem>
+            {shapes.map((s) => (
+              <SelectItem key={s.family} value={s.family} title={s.label}>
+                {s.family} <span className="text-ink-muted tabular-nums">({s.n})</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select items={familyItems} value={family} onValueChange={(v) => setFamily((v as string) ?? ALL)}>
+          <SelectTrigger size="sm" aria-label="Generator" className="w-44" />
+          <SelectContent>
+            <SelectItem value={ALL}>All generators</SelectItem>
             {families.map((f) => (
               <SelectItem key={f.family} value={f.family}>
                 {f.family} <span className="text-ink-muted tabular-nums">({f.n})</span>
@@ -188,6 +225,19 @@ function FormulaBrowser({ db }: { db: LabDb }) {
             ))}
           </SelectContent>
         </Select>
+        <Select items={SORT_ITEMS} value={sort} onValueChange={(v) => v && setSort(v as FormulaSort)}>
+          <SelectTrigger size="sm" aria-label="Sort" className="w-44" />
+          <SelectContent>
+            {Object.entries(SORT_ITEMS).map(([v, label]) => (
+              <SelectItem key={v} value={v}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Switch size="sm" checked={hideDuplicates} onCheckedChange={setHideDuplicates}>
+          Hide merged duplicates
+        </Switch>
         {loading && <Spinner size="sm" />}
       </div>
 
@@ -246,7 +296,17 @@ function FormulaBrowser({ db }: { db: LabDb }) {
                           {f.name || f.slug}
                         </button>
                       </td>
-                      <td className="px-3 py-2 text-ink-muted">{f.family}</td>
+                      <td
+                        className="px-3 py-2 text-ink-muted"
+                        title={f.family ? `generator: ${f.family}` : undefined}
+                      >
+                        {f.shape ?? f.family}
+                        {f.duplicate_of != null && (
+                          <Badge className="ml-1.5" title="Merged as a repeat of this formula">
+                            dup of #{f.duplicate_of}
+                          </Badge>
+                        )}
+                      </td>
                       {origin === "paper" && (
                         <td className="max-w-40 truncate px-3 py-2 text-xs text-ink-muted">{f.origin_ref}</td>
                       )}
