@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .divisor import compute, expr
+from .divisor import compute, expr, green
 from .divisor.formula_bridge import LatexToNumpy, NumpyToLatex
 from .divisor.render import FUNCTION_NAMES, Coefficients, PlotRequest, auto_coefficients
 from .divisor.render_proc import Renderer, RenderStopped
@@ -154,6 +154,10 @@ def divisor_router(settings: Settings) -> APIRouter:
             except Exception as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Render failed: {exc}") from exc
         return plots.add(png, name, req)
+
+    @api.post("/green")
+    def green_theorem(req: green.GreenRequest) -> dict:
+        return green.compute(req)
 
     @api.post("/plots/cancel")
     def cancel_plot() -> dict[str, bool]:

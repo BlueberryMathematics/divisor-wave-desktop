@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ChatRouteImport } from './routes/chat'
 import { Route as FunctionsRouteImport } from './routes/functions'
 import { Route as GalleryRouteImport } from './routes/gallery'
+import { Route as GreenRouteImport } from './routes/green'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as OverviewRouteImport } from './routes/overview'
@@ -44,6 +45,11 @@ const FunctionsRoute = FunctionsRouteImport.update({
 const GalleryRoute = GalleryRouteImport.update({
   id: '/gallery',
   path: '/gallery',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GreenRoute = GreenRouteImport.update({
+  id: '/green',
+  path: '/green',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JobsRoute = JobsRouteImport.update({
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
@@ -149,6 +157,7 @@ export interface FileRoutesById {
   '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
@@ -169,6 +178,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
@@ -205,6 +216,7 @@ export interface FileRouteTypes {
     | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
@@ -224,6 +236,7 @@ export interface RootRouteChildren {
   ChatRoute: typeof ChatRoute
   FunctionsRoute: typeof FunctionsRoute
   GalleryRoute: typeof GalleryRoute
+  GreenRoute: typeof GreenRoute
   JobsRoute: typeof JobsRoute
   NotesRoute: typeof NotesRoute
   OverviewRoute: typeof OverviewRoute
@@ -266,6 +279,13 @@ declare module '@tanstack/react-router' {
       path: '/gallery'
       fullPath: '/gallery'
       preLoaderRoute: typeof GalleryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/green': {
+      id: '/green'
+      path: '/green'
+      fullPath: '/green'
+      preLoaderRoute: typeof GreenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/jobs': {
@@ -360,6 +380,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatRoute: ChatRoute,
   FunctionsRoute: FunctionsRoute,
   GalleryRoute: GalleryRoute,
+  GreenRoute: GreenRoute,
   JobsRoute: JobsRoute,
   NotesRoute: NotesRoute,
   OverviewRoute: OverviewRoute,

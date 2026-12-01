@@ -21,6 +21,7 @@ import {
   PanelRight,
   Settings,
   Shapes,
+  Sparkle,
   Sparkles,
 } from "@/components/icons";
 import { GlobalShortcuts } from "@/components/shortcuts";
@@ -49,6 +50,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; exact?: boolean }[] = 
   { to: "/lab/formulas", label: "Formulas", icon: FileSearch },
   { to: "/lab/oeis", label: "OEIS", icon: Globe },
   { to: "/papers", label: "Papers", icon: FileText },
+  { to: "/green", label: "Green's theorem", icon: Sparkle },
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/overview", label: "Overview", icon: LayoutDashboard },
   { to: "/notes", label: "Notes", icon: NotebookPen },

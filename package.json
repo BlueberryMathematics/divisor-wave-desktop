@@ -63,6 +63,7 @@
     "katex": "^0.16.47",
     "lucide-react": "^1.61.0",
     "pdfjs-dist": "^6.5.438",
+    "plotly.js-gl3d-dist-min": "^4.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-resizable-panels": "^4.14.8",
