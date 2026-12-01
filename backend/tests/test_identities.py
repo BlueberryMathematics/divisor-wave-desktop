@@ -13,6 +13,14 @@ from app_backend.lab.repo import LabRepo
 from app_backend.lab.runs import RunManager
 from app_backend.settings import Settings
 
+
+@pytest.fixture(autouse=True)
+def _no_real_lab(remote, monkeypatch):  # noqa: F811
+    """Routers built from the default config would clone and push to the real lab repo."""
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    monkeypatch.setenv("DIVISOR_MACHINE", "pytest")
+
+
 # The paper's own mistakes, found by the numeric checks. If one of these starts passing,
 # either the paper was fixed (update the seed) or a check got weaker (fix the check).
 KNOWN_FAILURES = {

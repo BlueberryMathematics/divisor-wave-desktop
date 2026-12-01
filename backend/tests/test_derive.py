@@ -1,11 +1,22 @@
+import subprocess
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from test_lab import remote  # noqa: F401 (fixture)
 
 from app_backend.identities import checks, derive
 from app_backend.identities import store as ids
 from app_backend.identities_api import identities_router
 from app_backend.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def _no_real_lab(remote, monkeypatch):  # noqa: F811
+    """Routers built from the default config would clone and push to the real lab repo."""
+    monkeypatch.setenv("DIVISOR_LAB_REMOTE", str(remote))
+    monkeypatch.setenv("DIVISOR_MACHINE", "pytest")
+
 
 BY_ID = {i["id"]: i for i in ids.seed()}
 SIN = BY_ID["weierstrass-sin"]
@@ -82,7 +93,7 @@ def test_duplicates_and_trivia_are_dropped():
     assert derive.search([same], ["subst"], budget=10)["candidates"] == []
 
 
-def test_api_derive_keep_and_reject(tmp_path):
+def test_api_derive_keep_and_reject(tmp_path, remote):  # noqa: F811
     app = FastAPI()
     app.include_router(identities_router(Settings(token="t", data_dir=tmp_path)), prefix="/api")
     c = TestClient(app)
@@ -101,5 +112,9 @@ def test_api_derive_keep_and_reject(tmp_path):
     listed = c.get("/api/identities", params={"origin": "derived"}).json()["items"]
     assert [i["id"] for i in listed] == [cands[0]["id"]]
     assert listed[0]["derivation"]["parents"] == ["weierstrass-sin"]
+    log = subprocess.run(
+        ["git", "-C", str(remote), "log", "--format=%s"], capture_output=True, text=True
+    ).stdout
+    assert "import identities" in log  # queued to the test remote, not the real lab
     assert c.post("/api/identities/derive", json={"seeds": ["nope"], "ops": ["subst"]}).status_code == 404
     assert c.post("/api/identities/derive", json={"seeds": ["basel"], "ops": ["nope"]}).status_code == 422

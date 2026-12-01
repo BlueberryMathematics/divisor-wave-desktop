@@ -380,3 +380,25 @@ def symbolic(spec: dict | None) -> dict | None:
         return {"equal": d == 0, "residual": str(d)[:200]}
     except Exception as ex:  # noqa: BLE001
         return {"equal": None, "residual": f"{type(ex).__name__}: {ex}"[:200]}
+
+
+@_serial
+def sample(check: dict, var: str | None, values: list) -> dict:
+    """Both sides at var = each value, other variables at the first check point: {"lhs": [...], "rhs": [...]}.
+
+    Values are complex or None where a side doesn't evaluate."""
+    pts = check.get("points") or [{}]
+    fixed = {k: _num(v) for k, v in pts[0].items() if k != var}
+    names = set(fixed) | ({var} if var else set())
+    out = {}
+    for side in ("lhs", "rhs"):
+        f = compile_expr(check[side], names)
+        vals = []
+        for v in values if var else [None]:
+            try:
+                r = _num(f(fixed | ({var: _num(v)} if var else {})))
+                vals.append(complex(r) if mp.isfinite(r) else None)
+            except Exception:  # noqa: BLE001
+                vals.append(None)
+        out[side] = vals
+    return out

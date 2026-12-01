@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS identities (
   verified TEXT,
   derivation_json TEXT,
   provenance_json TEXT,
-  duplicate_of TEXT,
   family TEXT DEFAULT '',
   created TEXT,
   updated TEXT);
@@ -70,7 +69,6 @@ PLAIN = (
     "conditions",
     "kind",
     "notes",
-    "duplicate_of",
     "family",
 )
 

@@ -12,6 +12,7 @@ Batch: {"id", "machine", "created", "kind": "formulas" | "oeis" | "dedupe" | "id
   dedupe item:   {"formula_id", "duplicate_of", "decision": "merge" | "separate", "how"?, "factor"?,
                  "exponent"?} (see dedupe.py; the whole batch is applied at once)
   identities item: an identity as in identities/seed/identities.json (re-checked when ingested)
+  identity-dedupe item: {"id", "duplicate_of", "decision": "merge" | "separate", "how"?}
 """
 
 import sqlite3
@@ -130,7 +131,11 @@ def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
         results = []
         if batch.get("kind") == "dedupe":
             results = dedupe.apply(db, batch.get("items", []), by=batch.get("machine", cfg.machine))
-        for item in batch.get("items", []) if batch.get("kind") != "dedupe" else []:
+        elif batch.get("kind") == "identity-dedupe":
+            from ..identities import dedupe as identity_dedupe
+
+            results = identity_dedupe.apply(db, batch.get("items", []), by=batch.get("machine", cfg.machine))
+        for item in batch.get("items", []) if batch.get("kind") not in ("dedupe", "identity-dedupe") else []:
             if batch.get("kind") == "oeis":
                 fids = []
                 if item.get("latex"):
