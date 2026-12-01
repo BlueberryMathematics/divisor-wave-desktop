@@ -39,6 +39,8 @@ export interface PlotParams {
   color_by: "height" | "gamma";
   /** Shade a 3D surface with a light source. */
   lighting: boolean;
+  /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */
+  renderer: "matplotlib" | "gpu";
 }
 
 export type PlotScale = "auto" | "log" | "soft";
@@ -123,6 +125,7 @@ export const DEFAULT_PARAMS: PlotParams = {
   height: 1,
   color_by: "height",
   lighting: false,
+  renderer: "matplotlib",
 };
 
 /** Same cap as the backend's MAX_POINTS, so the form can say so before sending. */
@@ -131,6 +134,14 @@ export const MAX_POINTS = 400_000;
 export function gridPoints(p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution">): number {
   if (p.resolution <= 0) return Number.POSITIVE_INFINITY;
   return Math.max(0, (p.xmax - p.xmin) / p.resolution) * Math.max(0, (p.ymax - p.ymin) / p.resolution);
+}
+
+/** Files a PNG the GPU renderer exported in the gallery, with the request that made it. */
+export async function saveSnapshot(params: PlotParams, png: Blob): Promise<Plot> {
+  const form = new FormData();
+  form.append("params", JSON.stringify(params));
+  form.append("file", png, "plot.png");
+  return api<Plot>("/api/plots/snapshot", { method: "POST", body: form });
 }
 
 export const renderPlot = (params: PlotParams) =>

@@ -1,0 +1,349 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { Colormap } from "@/lib/divisor";
+import type { Grid } from "@/lib/grid";
+
+type Three = typeof import("three/webgpu");
+
+export interface GpuView {
+  mode: "2d" | "3d";
+  colormap: Colormap;
+  height: number;
+  lighting: boolean;
+  elev: number;
+  azim: number;
+}
+
+export interface GpuPlotHandle {
+  /** The current view as a PNG at `scale` x the on-screen size, title included. */
+  snapshot: (scale?: number) => Promise<Blob>;
+}
+
+const BOX = 5; // matplotlib's set_box_aspect((5, 5, height))
+
+function niceTicks(lo: number, hi: number, count = 5): number[] {
+  const span = hi - lo;
+  if (!(span > 0)) return [lo];
+  const raw = span / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((s) => s * mag).find((s) => span / s <= count + 1) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step)
+    out.push(Number(v.toPrecision(12)));
+  return out;
+}
+
+function fmt(v: number, log: boolean): string {
+  if (log) {
+    const s = v < 0 ? "-" : "";
+    const a = Math.abs(v);
+    return a < 3 ? `${s}${Number((10 ** a - 1).toPrecision(3))}` : `${s}1e${a.toFixed(1)}`;
+  }
+  return Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v !== 0)
+    ? v.toExponential(1)
+    : String(Number(v.toPrecision(4)));
+}
+
+function label(T: Three, text: string, px = 34, color = "#c9ced8") {
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d") as CanvasRenderingContext2D;
+  ctx.font = `${px}px system-ui, sans-serif`;
+  c.width = Math.ceil(ctx.measureText(text).width) + 8;
+  c.height = Math.ceil(px * 1.3);
+  ctx.font = `${px}px system-ui, sans-serif`;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 4, c.height / 2);
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const h = 0.28 * (px / 34);
+  s.scale.set((h * c.width) / c.height, h, 1);
+  s.renderOrder = 10;
+  return s;
+}
+
+/** The GPU renderer: the backend's grid drawn with three.js on WebGPU, falling back to WebGL2. */
+export const GpuPlot = forwardRef<GpuPlotHandle, { grid: Grid; view: GpuView; className?: string }>(
+  function GpuPlot({ grid, view, className }, ref) {
+    const host = useRef<HTMLDivElement>(null);
+    const state = useRef<{
+      T: Three;
+      renderer: InstanceType<Three["WebGPURenderer"]>;
+      scene: InstanceType<Three["Scene"]>;
+      camera: InstanceType<Three["PerspectiveCamera"]> | InstanceType<Three["OrthographicCamera"]>;
+      controls: { update: () => void; dispose: () => void };
+    } | null>(null);
+    const [backend, setBackend] = useState<string>("");
+    const [error, setError] = useState<string | null>(null);
+
+    useImperativeHandle(ref, () => ({
+      snapshot: async (scale = 2) => {
+        const s = state.current;
+        if (!s) throw new Error("Nothing rendered yet");
+        const { T, renderer, scene, camera } = s;
+        const size = renderer.getSize(new T.Vector2());
+        const w = Math.round(size.x * scale);
+        const h = Math.round(size.y * scale);
+        const rt = new T.RenderTarget(w, h, { samples: 4 });
+        rt.texture.colorSpace = T.SRGBColorSpace;
+        renderer.setRenderTarget(rt);
+        await renderer.renderAsync(scene, camera);
+        const px = (await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)) as Uint8Array;
+        renderer.setRenderTarget(null);
+        rt.dispose();
+        const titleH = Math.round(44 * scale);
+        const out = document.createElement("canvas");
+        out.width = w;
+        out.height = h + titleH;
+        const ctx = out.getContext("2d") as CanvasRenderingContext2D;
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, out.width, out.height);
+        const img = ctx.createImageData(w, h);
+        const flip = !(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
+        for (let y = 0; y < h; y++) {
+          const src = (flip ? h - 1 - y : y) * w * 4;
+          img.data.set(px.subarray(src, src + w * 4), y * w * 4);
+        }
+        ctx.putImageData(img, 0, titleH);
+        ctx.fillStyle = "#e6e8ee";
+        ctx.font = `${Math.round(18 * scale)}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(grid.title, w / 2, titleH / 2);
+        return new Promise<Blob>((ok, bad) =>
+          out.toBlob((b) => (b ? ok(b) : bad(new Error("PNG encode failed"))), "image/png"),
+        );
+      },
+    }));
+
+    // Renderer, camera and controls live as long as the component.
+    useEffect(() => {
+      let disposed = false;
+      let cleanup = () => {};
+      (async () => {
+        try {
+          const T = await import("three/webgpu");
+          const { OrbitControls } = await import("three/addons/controls/OrbitControls.js");
+          const el = host.current;
+          if (!el || disposed) return;
+          const renderer = new T.WebGPURenderer({ antialias: true });
+          await renderer.init();
+          if (disposed) return renderer.dispose();
+          renderer.setPixelRatio(window.devicePixelRatio);
+          renderer.setClearColor(0x000000, 1);
+          el.appendChild(renderer.domElement);
+          renderer.domElement.style.display = "block";
+          const scene = new T.Scene();
+          const camera = new T.PerspectiveCamera(28, 1, 0.05, 500);
+          camera.up.set(0, 0, 1);
+          const controls = new OrbitControls(camera, renderer.domElement);
+          controls.enableDamping = true;
+          const resize = () => {
+            const w = el.clientWidth;
+            const h = Math.max(320, Math.round(w * 0.62));
+            renderer.setSize(w, h);
+            if ("aspect" in camera) {
+              camera.aspect = w / h;
+              camera.updateProjectionMatrix();
+            }
+          };
+          const ro = new ResizeObserver(resize);
+          ro.observe(el);
+          resize();
+          state.current = { T, renderer, scene, camera, controls };
+          setBackend(
+            (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? "WebGPU" : "WebGL2",
+          );
+          renderer.setAnimationLoop(() => {
+            const s = state.current;
+            if (!s) return;
+            s.controls.update();
+            renderer.render(s.scene, s.camera);
+          });
+          cleanup = () => {
+            ro.disconnect();
+            renderer.setAnimationLoop(null);
+            controls.dispose();
+            renderer.dispose();
+            renderer.domElement.remove();
+            state.current = null;
+          };
+          setReady((n) => n + 1);
+        } catch (e) {
+          setError(String(e));
+        }
+      })();
+      return () => {
+        disposed = true;
+        cleanup();
+      };
+    }, []);
+
+    const [ready, setReady] = useState(0);
+    const lastMode = useRef<string>("");
+
+    // Rebuild the scene when the grid or the view changes; keep the camera unless the mode changed.
+    useEffect(() => {
+      const s = state.current;
+      if (!s || !ready) return;
+      const { T, scene } = s;
+      scene.traverse((o) => {
+        const m = o as {
+          geometry?: { dispose: () => void };
+          material?: { dispose: () => void; map?: { dispose: () => void } };
+        };
+        m.geometry?.dispose();
+        m.material?.map?.dispose();
+        m.material?.dispose();
+      });
+      scene.clear();
+
+      const { nx, ny, W, G } = grid;
+      const [x0, x1] = grid.x;
+      const [y0, y1] = grid.y;
+      const [z0, z1] = grid.z;
+      const is3d = view.mode === "3d";
+      const span = Math.max(x1 - x0, y1 - y0);
+      const sx = is3d ? BOX / (x1 - x0) : BOX / span;
+      const sy = is3d ? BOX / (y1 - y0) : BOX / span;
+      const zh = is3d ? view.height : 0;
+      const zs = z1 > z0 ? zh / (z1 - z0) : 0;
+      const toX = (x: number) => (x - (x0 + x1) / 2) * sx;
+      const toY = (y: number) => (y - (y0 + y1) / 2) * sy;
+      const toZ = (z: number) => (z - z0) * zs;
+
+      const lut = grid.luts[view.colormap];
+      const toLin = new Float32Array(256);
+      for (let i = 0; i < 256; i++) {
+        const c = i / 255;
+        toLin[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }
+      const pos = new Float32Array(nx * ny * 3);
+      const col = new Float32Array(nx * ny * 3);
+      for (let j = 0; j < ny; j++) {
+        const y = y0 + ((y1 - y0) * j) / Math.max(1, ny - 1);
+        for (let i = 0; i < nx; i++) {
+          const k = j * nx + i;
+          const x = x0 + ((x1 - x0) * i) / Math.max(1, nx - 1);
+          const w = W[k] ?? 0;
+          pos[3 * k] = toX(x);
+          pos[3 * k + 1] = toY(y);
+          pos[3 * k + 2] = toZ(w);
+          const t =
+            G && is3d ? Math.min(1, Math.max(0, (G[k] ?? 0) / 2)) : z1 > z0 ? (w - z0) / (z1 - z0) : 0;
+          const li = Math.round(Math.min(1, Math.max(0, t)) * 255) * 3;
+          col[3 * k] = toLin[lut[li] ?? 0] ?? 0;
+          col[3 * k + 1] = toLin[lut[li + 1] ?? 0] ?? 0;
+          col[3 * k + 2] = toLin[lut[li + 2] ?? 0] ?? 0;
+        }
+      }
+      const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+      let n = 0;
+      for (let j = 0; j < ny - 1; j++)
+        for (let i = 0; i < nx - 1; i++) {
+          const a = j * nx + i;
+          idx.set([a, a + 1, a + nx + 1, a, a + nx + 1, a + nx], n);
+          n += 6;
+        }
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new T.BufferAttribute(col, 3));
+      geo.setIndex(new T.BufferAttribute(idx, 1));
+      const lit = is3d && view.lighting;
+      if (lit) geo.computeVertexNormals();
+      const mat = lit
+        ? new T.MeshStandardMaterial({
+            vertexColors: true,
+            side: T.DoubleSide,
+            roughness: 0.55,
+            metalness: 0,
+          })
+        : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
+      scene.add(new T.Mesh(geo, mat));
+      if (lit) {
+        scene.add(new T.HemisphereLight(0xffffff, 0x404050, 1.4));
+        const sun = new T.DirectionalLight(0xffffff, 2.2);
+        sun.position.set(-4, -6, 8);
+        scene.add(sun);
+      }
+
+      // Axes: the box, grid lines on the back panes, tick labels, titles.
+      const ax0 = toX(x0);
+      const ax1 = toX(x1);
+      const ay0 = toY(y0);
+      const ay1 = toY(y1);
+      const lines: number[] = [];
+      const seg = (a: number[], b: number[]) => lines.push(...a, ...b);
+      const xt = niceTicks(x0, x1);
+      const yt = niceTicks(y0, y1);
+      const zt = is3d ? niceTicks(z0, z1, 6) : [];
+      const pane = 0.42;
+      const floor = is3d ? 0 : 0.01;
+      seg([ax0, ay0, floor], [ax1, ay0, floor]);
+      seg([ax1, ay0, floor], [ax1, ay1, floor]);
+      seg([ax1, ay1, floor], [ax0, ay1, floor]);
+      seg([ax0, ay1, floor], [ax0, ay0, floor]);
+      if (is3d) {
+        for (const x of xt) seg([toX(x), ay1, 0], [toX(x), ay1, zh]);
+        for (const y of yt) seg([ax0, toY(y), 0], [ax0, toY(y), zh]);
+        for (const z of zt) {
+          seg([ax0, ay1, toZ(z)], [ax1, ay1, toZ(z)]);
+          seg([ax0, ay0, toZ(z)], [ax0, ay1, toZ(z)]);
+        }
+        seg([ax0, ay1, 0], [ax0, ay1, zh]);
+        seg([ax1, ay1, 0], [ax1, ay1, zh]);
+        seg([ax0, ay0, 0], [ax0, ay0, zh]);
+      }
+      const lg = new T.BufferGeometry();
+      lg.setAttribute("position", new T.BufferAttribute(new Float32Array(lines), 3));
+      scene.add(
+        new T.LineSegments(
+          lg,
+          new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: pane }),
+        ),
+      );
+      const put = (text: string, p: [number, number, number], px?: number) => {
+        const s = label(T, text, px);
+        s.position.set(...p);
+        scene.add(s);
+      };
+      for (const x of xt) put(fmt(x, false), [toX(x), ay0 - 0.32, 0]);
+      for (const y of yt) put(fmt(y, false), [ax1 + 0.42, toY(y), 0]);
+      for (const z of zt) put(fmt(z, grid.log), [ax1 + 0.35, ay1 + 0.1, toZ(z)]);
+      put("Real Axis", [0, ay0 - 0.85, 0], 38);
+      put("Imaginary Axis", [ax1 + 1.6, 0, 0], 38);
+      if (is3d) put("Value", [ax1 + 0.55, ay1 + 0.2, zh + 0.35], 38);
+
+      // Camera: matplotlib's elev/azim on first show or after a mode switch.
+      if (lastMode.current !== view.mode) {
+        lastMode.current = view.mode;
+        const el = (view.elev * Math.PI) / 180;
+        const az = (view.azim * Math.PI) / 180;
+        const target = new T.Vector3(0, 0, zh / 2);
+        const d = is3d ? 15 : 13;
+        const dir = is3d
+          ? new T.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el))
+          : new T.Vector3(0, -0.0001, 1);
+        s.camera.position.copy(target.clone().addScaledVector(dir, d));
+        (
+          s.controls as unknown as { target: InstanceType<Three["Vector3"]>; enableRotate: boolean }
+        ).target.copy(target);
+        (s.controls as unknown as { enableRotate: boolean }).enableRotate = is3d;
+        s.camera.lookAt(target);
+      }
+    }, [grid, view, ready]);
+
+    return (
+      <div className={className}>
+        <div ref={host} className="relative w-full overflow-hidden rounded-surface border bg-black" />
+        <div className="mt-1 flex justify-between text-ink-muted text-xs">
+          <span>{error ? `GPU renderer failed: ${error}` : grid.title}</span>
+          <span>
+            {backend &&
+              `${backend} · ${(grid.nx * grid.ny).toLocaleString()} points · drag to orbit, scroll to zoom`}
+          </span>
+        </div>
+      </div>
+    );
+  },
+);

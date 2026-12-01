@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
-import { ImageIcon, Play, RotateCcw, Sparkle, Square } from "@/components/icons";
+import { Download, ImageIcon, Play, RotateCcw, Sparkle, Square } from "@/components/icons";
 import { NumberField } from "@/components/number-field";
 import { CustomLatexEditor, FunctionPicker, useLatexValidation } from "@/components/plot/function-picker";
+import { GpuPlot, type GpuPlotHandle } from "@/components/plot/gpu-plot";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -27,12 +28,14 @@ import {
   MAX_POINTS,
   renderPlot,
   SCALE_CHOICES,
+  saveSnapshot,
   scaleChoice,
   stopRender,
   useApi,
   usePlotImage,
   withScale,
 } from "@/lib/divisor";
+import { fetchGrid, type Grid } from "@/lib/grid";
 import { selection } from "@/lib/plot-source";
 import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
 import { usePlot } from "@/stores/plot";
@@ -45,6 +48,10 @@ function PlotPage() {
   const image = usePlotImage(current);
   const [busy, setBusy] = useState(false);
   const [fitting, setFitting] = useState(false);
+  const [grid, setGrid] = useState<Grid | null>(null);
+  const [saving, setSaving] = useState(false);
+  const gpuRef = useRef<GpuPlotHandle>(null);
+  const gpu = params.renderer === "gpu";
   const navigate = useNavigate();
 
   const selected = picker.source === "library" ? functions?.find((f) => f.id === params.function) : undefined;
@@ -85,15 +92,31 @@ function PlotPage() {
     setElapsed(0);
     setStarted({ at, expected: expectedSeconds(params.function, points) });
     try {
-      const plot = await renderPlot(params);
-      recordRender(params.function, points, (Date.now() - at) / 1000);
-      setCurrent(plot.id);
+      if (gpu) setGrid(await fetchGrid(params));
+      else {
+        const plot = await renderPlot(params);
+        recordRender(params.function, points, (Date.now() - at) / 1000);
+        setCurrent(plot.id);
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) toast.info("Render stopped");
       else toast.error("Render failed", { description: String(e) });
     } finally {
       setBusy(false);
       setStarted(null);
+    }
+  };
+
+  const exportPng = async () => {
+    if (!gpuRef.current) return;
+    setSaving(true);
+    try {
+      const plot = await saveSnapshot(params, await gpuRef.current.snapshot(2));
+      toast.success("Saved to the gallery", { description: plot.title });
+    } catch (e) {
+      toast.error("Couldn't export the PNG", { description: String(e) });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -137,9 +160,16 @@ function PlotPage() {
             </Button>
           </div>
         ) : (
-          <Button onClick={render} disabled={!ready || tooBig || badRange || nothing}>
-            <Play /> Render
-          </Button>
+          <div className="flex items-center gap-2">
+            {gpu && grid && (
+              <Button variant="secondary" onClick={exportPng} disabled={saving}>
+                {saving ? <Spinner size="sm" /> : <Download />} Export PNG
+              </Button>
+            )}
+            <Button onClick={render} disabled={!ready || tooBig || badRange || nothing}>
+              <Play /> Render
+            </Button>
+          </div>
         )
       }
     >
@@ -168,7 +198,20 @@ function PlotPage() {
         </Callout>
       )}
 
-      {image ? (
+      {gpu && grid ? (
+        <GpuPlot
+          ref={gpuRef}
+          grid={grid}
+          view={{
+            mode: params.mode,
+            colormap: params.colormap,
+            height: params.height,
+            lighting: params.lighting,
+            elev: params.elev,
+            azim: params.azim,
+          }}
+        />
+      ) : !gpu && image ? (
         <img src={image} alt={shown.title ?? "Plot"} className="w-full rounded-surface border bg-black" />
       ) : (
         <EmptyState
@@ -204,6 +247,24 @@ function PlotPage() {
         </InspectorSection>
 
         <InspectorSection title="View">
+          <Field>
+            <FieldLabel>Renderer</FieldLabel>
+            <SegmentedControl
+              size="sm"
+              aria-label="Renderer"
+              value={params.renderer}
+              onValueChange={(renderer) => set({ renderer })}
+              options={[
+                { value: "matplotlib", label: "matplotlib" },
+                { value: "gpu", label: "GPU" },
+              ]}
+            />
+            <p className="text-ink-muted text-xs">
+              {gpu
+                ? "Same grid, drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
+                : "A PNG rendered by the backend."}
+            </p>
+          </Field>
           <SegmentedControl
             size="sm"
             aria-label="Plot mode"
