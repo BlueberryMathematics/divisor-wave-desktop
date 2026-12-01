@@ -14,6 +14,7 @@ from .papers_api import papers_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
+from .transpile_api import transpile_router
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -109,5 +110,6 @@ def create_app(settings: Settings) -> FastAPI:
     lab, _lab_runs = lab_router(settings)
     api.include_router(lab)
     api.include_router(papers_router(settings))
+    api.include_router(transpile_router())
     app.include_router(api)
     return app
