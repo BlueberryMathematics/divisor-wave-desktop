@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .prompts import PROPOSE, REVIEW, SYSTEM, THEMES, VIETE
+from .prompts import PREDICT_SETS, PROPOSE, REVIEW, SYSTEM, THEME_GROUPS, THEMES, VIETE
 from .store import lab_call
 
 
@@ -145,7 +145,8 @@ def run_round(engine, db: Path, cfg: LoopConfig, st: LoopState, r: int, log: Cal
     t0 = time.time()
     workers = max(1, cfg.workers)
     n_each = max(1, -(-cfg.per_round // workers))
-    themes = [cfg.theme or THEMES[(r * workers + w) % len(THEMES)] for w in range(workers)]
+    pool = THEME_GROUPS.get(cfg.theme.strip().lower(), [cfg.theme] if cfg.theme else THEMES)
+    themes = [pool[(r * workers + w) % len(pool)] for w in range(workers)]
     seeds = [pick_seed(db, r * 7919 + w * 104729 + int(time.time()) // 3600) for w in range(workers)]
     seen = "\n".join("- " + x for x in st.seen[-40:]) or "(none)"
 
@@ -153,6 +154,7 @@ def run_round(engine, db: Path, cfg: LoopConfig, st: LoopState, r: int, log: Cal
         text = engine.ask(
             PROPOSE.format(
                 theme=themes[w],
+                sets=PREDICT_SETS,
                 focus=st.focus,
                 recent=st.recent or "(none yet)",
                 n=n_each,

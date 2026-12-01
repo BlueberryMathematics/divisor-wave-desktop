@@ -143,7 +143,7 @@ function RunPage() {
             </p>
           )}
           {[...rounds].reverse().map((r) => (
-            <RoundCard key={r.round} round={r} />
+            <RoundCard key={r.lead ? "lead" : r.round} round={r} />
           ))}
 
           {run.log?.length > 0 && (
@@ -170,7 +170,7 @@ function RoundCard({ round }: { round: RunRound }) {
     <Card>
       <CardHeader>
         <div className="flex flex-col gap-1">
-          <CardTitle>Round {round.round}</CardTitle>
+          <CardTitle>{round.lead ? "Lead's own formulas" : `Round ${round.round}`}</CardTitle>
           <CardDescription>
             {[
               round.focus,

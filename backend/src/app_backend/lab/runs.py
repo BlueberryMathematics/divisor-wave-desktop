@@ -102,7 +102,13 @@ class RunManager:
         for d in (self.repo.path / "runs", self.cfg.data_dir / "lab" / "local-runs"):
             p = d / f"{run_id}.rounds.jsonl"
             if p.exists():
-                return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+                entries = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+                rounds = [e for e in entries if not e.get("lead")]
+                lead = [o for e in entries if e.get("lead") for o in e.get("outcomes", [])]
+                if lead:  # formulas the orchestrator built itself, shown as one card
+                    own = {"round": 0, "lead": True, "themes": ["Claude's own formulas"], "outcomes": lead}
+                    rounds.append(own)
+                return rounds
         return []
 
     # ---- starting ----
