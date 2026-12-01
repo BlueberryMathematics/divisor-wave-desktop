@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -94,27 +95,60 @@ class Unsloth:
 
     def status(self) -> dict:
         key = self.cfg.unsloth_key()
+        base = self.cfg.unsloth_url.rstrip("/")
         out: dict[str, Any] = {
             "url": self.cfg.unsloth_url,
             "model": self.cfg.unsloth_model,
             "has_key": bool(key),
         }
         try:
-            req = urllib.request.Request(
-                self.cfg.unsloth_url.rstrip("/") + "/v1/models",
-                headers={"Authorization": f"Bearer {key}"} if key else {},
-            )
-            with urllib.request.urlopen(req, timeout=4) as r:
-                models = json.load(r).get("data", [])
-            loaded = [m["id"] for m in models if m.get("loaded")]
-            out.update(reachable=True, loaded=loaded, ready=bool(loaded))
-        except urllib.error.HTTPError as ex:
-            out.update(
-                reachable=True, ready=False, error=f"HTTP {ex.code}" + (" (key?)" if ex.code == 401 else "")
-            )
+            with urllib.request.urlopen(base + "/api/health", timeout=4):
+                pass
+        except urllib.error.HTTPError:
+            pass  # answered, so it's up
         except Exception as ex:  # noqa: BLE001
             out.update(reachable=False, ready=False, error=str(ex)[:200])
+            return out
+        out["reachable"] = True
+        # /v1/models scans every cached model (50 s on a full HF cache), so it's refreshed in the
+        # background and the last answer is reported.
+        cached = _MODELS.get(base)
+        if cached is None or time.time() - cached[0] > 60:
+            _refresh_models(base, key)
+        if cached is None:
+            out.update(ready=bool(key), checking=True)
+        else:
+            _, loaded, error = cached
+            out.update(loaded=loaded, ready=bool(loaded) and not error)
+            if error:
+                out["error"] = error
         return out
+
+
+_MODELS: dict[str, tuple[float, list[str], str | None]] = {}
+_REFRESHING: set[str] = set()
+
+
+def _refresh_models(base: str, key: str | None) -> None:
+    if base in _REFRESHING:
+        return
+    _REFRESHING.add(base)
+
+    def work() -> None:
+        try:
+            auth = {"Authorization": f"Bearer {key}"} if key else {}
+            req = urllib.request.Request(base + "/v1/models", headers=auth)
+            with urllib.request.urlopen(req, timeout=180) as r:
+                models = json.load(r).get("data", [])
+            _MODELS[base] = (time.time(), [m["id"] for m in models if m.get("loaded")], None)
+        except urllib.error.HTTPError as ex:
+            _MODELS[base] = (time.time(), [], f"HTTP {ex.code}" + (" (key?)" if ex.code == 401 else ""))
+        except Exception as ex:  # noqa: BLE001
+            _MODELS[base] = (time.time(), [], str(ex)[:200])
+        finally:
+            _REFRESHING.discard(base)
+
+    threading.Thread(target=work, daemon=True).start()
 
 
 class Claude:
