@@ -35,6 +35,7 @@ Multiplication is always written out (`2 * z`, not `2z`). `#` starts a comment.
 | variables | `z` (complex), `x` = Re z, `y` = Im z |
 | constants | `pi`, `e`, `i`, `inf`, `euler_gamma`, `golden`, `nan`, `true`, `false` |
 | functions | `sin cos tan cot sec csc sinh cosh tanh asin acos atan exp log ln sqrt abs floor ceil re im arg conj sign gamma loggamma zeta erf factorial binomial min max` |
+| number theory | `tau(n)` divisors, `sigma(n, k)` (k defaults to 1), `phi(n)` totient, `mobius(n)`, `primepi(n)`, `prime(n)` the n-th prime |
 | indices | the variable of a `prod`/`sum` is an integer inside its brackets (so `i` there is the index, not √-1) |
 | parameters | any other name (`m`, `beta`, `alpha`, `c`, ...) |
 
@@ -50,6 +51,7 @@ An unknown name followed by `(` is an undefined function, kept as is.
 | a series | `sum(n = 1 .. 60) [ (-1)^(n + 1) / n^z ]` |
 | piecewise | `if re(z) < 2 then 0 else gamma(z)` |
 | a named definition | `b(z) = beta * z where beta = 0.078` |
+| an OEIS-style sequence | `sum(d = 1 .. n) [ mobius(d) * 2^d ]` |
 
 The printer writes the same forms back: `|w|^(-m)` stays on top of the fraction, other negative powers
 become division (`pi * z / 2^k`), and every product body gets its brackets.

@@ -69,15 +69,24 @@ def _real_valued(e) -> bool:
 class Printer(InfixPrinter):
     pow_op = " ^ "
 
-    def __init__(self):
-        self.want = [None]
+    def __init__(self, nat: frozenset = frozenset(), want=None):
+        self.want = [want]
+        self.nat = nat  # free symbols that are natural-number arguments (OEIS's n)
 
     # --- types
     def ty(self, e):  # noqa: C901
+        from sympy.functions.combinatorial.numbers import divisor_sigma, mobius, primepi, totient
+
+        from .calls import PRIME
+
+        if isinstance(e, (divisor_sigma, totient, primepi, PRIME)):
+            return N
+        if isinstance(e, mobius):
+            return ZZ
         if isinstance(e, sp.Symbol):
             if e == ir.Z:
                 return C
-            if e.is_integer:
+            if e.is_integer or e.name in self.nat:
                 return N
             return R
         if e is sp.I:
@@ -175,9 +184,36 @@ class Printer(InfixPrinter):
             if name.startswith("Complex") or name in ("riemannZeta", "(starRingEnd ℂ)"):
                 self.want[-1] = C
             return f"{name} ({', '.join(self.p(a)[0] for a in e.args)})", ATOM
+        nt = self._nt(e)
+        if nt:
+            return nt
         if isinstance(e, sp.Pow):
             return self.pow(e)
         return super().p(e)
+
+    def _nt(self, e):
+        from sympy.functions.combinatorial.numbers import divisor_sigma, mobius, primepi, totient
+
+        from .calls import PRIME
+
+        def arg(a):
+            self.want.append(N)
+            try:
+                return self.p(a)[0]
+            finally:
+                self.want.pop()
+
+        if isinstance(e, divisor_sigma):
+            return f"ArithmeticFunction.sigma {arg(e.args[1])} {_atom(arg(e.args[0]))}", ATOM
+        if isinstance(e, totient):
+            return f"Nat.totient {_atom(arg(e.args[0]))}", ATOM
+        if isinstance(e, mobius):
+            return f"ArithmeticFunction.moebius {_atom(arg(e.args[0]))}", ATOM
+        if isinstance(e, primepi):
+            return f"Nat.primeCounting {_atom(arg(e.args[0]))}", ATOM
+        if isinstance(e, PRIME):
+            return f"Nat.nth Nat.Prime ({arg(e.args[0])} - 1)", ATOM
+        return None
 
     # --- spellings
     def number(self, e):
@@ -234,6 +270,12 @@ class Printer(InfixPrinter):
 
 
 def _leaf(e) -> bool:
+    from sympy.functions.combinatorial.numbers import divisor_sigma, mobius, primepi, totient
+
+    from .calls import PRIME
+
+    if isinstance(e, (divisor_sigma, mobius, primepi, totient, PRIME)):
+        return True
     return (
         isinstance(e, (sp.Symbol, sp.floor, sp.ceiling, sp.Abs, sp.re, sp.im, sp.arg))
         or e in (sp.pi, sp.E, sp.EulerGamma, sp.GoldenRatio)
@@ -250,8 +292,18 @@ def name_out(n: str) -> str:
 
 
 def emit(e: sp.Expr, name: str = "f") -> str:
-    pr = Printer()
     ps = ir.params(e)
+    grid = {s.name for s in e.free_symbols} & set(ir.GRID)
+    if not grid and "n" in ps:  # an integer sequence a(n), the OEIS shape: n is ℕ, the value ℤ
+        pr = Printer(nat=frozenset({"n"}), want=ZZ)
+        rest = [p for p in ps if p != "n"]
+        args = "(n : ℕ)" + (f" ({' '.join(name_out(p) for p in rest)} : ℝ)" if rest else "")
+        t = max(pr.ty(e) or ZZ, ZZ)
+        return (
+            f"-- Lean 4 + Mathlib, syntactic only (not elaborated)\n"
+            f"noncomputable def {name} {args} : {TYPE[t]} :=\n  {pr(e)}\n"
+        )
+    pr = Printer()
     t = pr.ty(e)
     body = pr(e)
     args = "(z : ℂ)" + (f" ({' '.join(name_out(p) for p in ps)} : ℝ)" if ps else "")
@@ -281,6 +333,7 @@ LEAN_FUNCS = {
     "Real.logGamma": sp.loggamma,
     "Complex.logGamma": sp.loggamma,
     "Nat.factorial": sp.factorial,
+    "Nat.nth": None,
     "Int.floor": sp.floor,
     "Nat.floor": sp.floor,
     "Int.ceil": sp.ceiling,
@@ -301,6 +354,21 @@ LEAN_CONSTS = {
     "False": sp.false,
 }
 _ARITY = {sp.binomial: 2, sp.Min: 2, sp.Max: 2}
+_ARITY_BY_NAME = {"ArithmeticFunction.sigma": 2}
+
+
+def _lean_nt():
+    from .calls import NT
+
+    return {
+        "ArithmeticFunction.sigma": lambda k, n: NT["divisor_sigma"](n, k),
+        "Nat.totient": NT["totient"],
+        "ArithmeticFunction.moebius": NT["mobius"],
+        "Nat.primeCounting": NT["primepi"],
+    }
+
+
+LEAN_FUNCS.update(_lean_nt())
 
 
 def tokenize(src: str):
@@ -399,7 +467,12 @@ class Reader(Parser):
         if kind == "name" and val in LEAN_FUNCS:
             self.next()
             f = LEAN_FUNCS[val]
-            args = [self.atom_arg() for _ in range(_ARITY.get(f, 1))]
+            if val == "Nat.nth" and self.peek()[1] == "Nat.Prime":
+                self.next()
+                from .calls import NT
+
+                return NT["prime"](self.atom_arg() + 1)
+            args = [self.atom_arg() for _ in range(_ARITY_BY_NAME.get(val, _ARITY.get(f, 1)))]
             return f(*args)
         if kind == "name" and val == "(starRingEnd":
             raise ParseError("conjugate is not read")

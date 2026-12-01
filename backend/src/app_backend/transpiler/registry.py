@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import sympy as sp
 
-from . import ir, latex, lean, pseudolang, python
+from . import ir, latex, lean, maple, mathematica, pari, pseudolang, python
 
 
 def _sympy_parse(src: str) -> sp.Expr:
@@ -28,6 +28,9 @@ LANGS: dict[str, Lang] = {
     "numpy": Lang("numpy", "NumPy, vectorized (renderer)", None, python.emit_numpy),
     "pseudolang": Lang("pseudolang", "Pseudolang", pseudolang.parse, pseudolang.emit),
     "lean": Lang("lean", "Lean 4 / Mathlib (syntactic)", lean.parse, lean.emit),
+    "mathematica": Lang("mathematica", "Mathematica (OEIS %t)", mathematica.parse, mathematica.emit),
+    "maple": Lang("maple", "Maple (OEIS %p)", maple.parse, maple.emit),
+    "pari": Lang("pari", "PARI/GP (OEIS)", pari.parse, pari.emit),
     "sympy": Lang("sympy", "SymPy", _sympy_parse, sp.srepr),
 }
 

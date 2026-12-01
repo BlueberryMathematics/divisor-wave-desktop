@@ -4,10 +4,12 @@ Parsing goes through the lab's `mathlab.python_to_sympy`, extended here with con
 """
 
 import ast
+import re
 import threading
 
 import sympy as sp
 
+from . import ir
 from .printer import ATOM, InfixPrinter
 
 _LOCK = threading.Lock()
@@ -75,21 +77,45 @@ class Printer(InfixPrinter):
         return f"{fn}([{body} for {var} in range({bound(lo)}, {top})])"
 
 
+def _nt_read():
+    from .calls import NT
+
+    return {
+        "divisor_sigma": lambda n, k=1: NT["divisor_sigma"](n, k),
+        "totient": NT["totient"],
+        "mobius": NT["mobius"],
+        "primepi": NT["primepi"],
+        "prime": NT["prime"],
+    }
+
+
+_NT_READ = _nt_read()
+
+
 def emit(e: sp.Expr, name: str = "f") -> str:
+    from sympy.functions.combinatorial.numbers import divisor_sigma, mobius, primepi, totient
+
     from . import ir
+    from .calls import PRIME
 
     ps = ir.params(e)
-    sig = ", ".join(["z"] + [f"{p}=1.0" for p in ps])
     names = {s.name for s in e.free_symbols}
+    if not names & set(ir.GRID) and "n" in ps:  # an integer sequence a(n)
+        sig = ", ".join(["n"] + [f"{p}=1.0" for p in ps if p != "n"])
+    else:
+        sig = ", ".join(["z"] + [f"{p}=1.0" for p in ps])
     pre = []
     if "x" in names:
         pre.append("    x = z.real")
     if "y" in names:
         pre.append("    y = z.imag")
+    imports = ["import numpy as np", "import scipy.special as sps"]
+    nt = sorted(c.__name__ for c in (divisor_sigma, totient, mobius, primepi, PRIME) if e.has(c))
+    if nt:
+        imports.append(f"from sympy import {', '.join(nt)}")
     return "\n".join(
         [
-            "import numpy as np",
-            "import scipy.special as sps",
+            *imports,
             "",
             "",
             f"def {name}({sig}):",
@@ -129,7 +155,10 @@ def _extended():
                 return (sp.And if isinstance(n.op, ast.And) else sp.Or)(*[self.ex(v) for v in n.values])
             if isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.Not):
                 return sp.Not(self.ex(n.operand))
-            if isinstance(n, ast.Call) and mathlab._dotted(n.func).split(".")[-1] in ("min", "max"):
+            last = mathlab._dotted(n.func).split(".")[-1] if isinstance(n, ast.Call) else ""
+            if last in _NT_READ:
+                return _NT_READ[last](*[self.ex(a) for a in n.args])
+            if isinstance(n, ast.Call) and last in ("min", "max"):
                 f = sp.Min if mathlab._dotted(n.func).endswith("min") else sp.Max
                 return f(*[self.ex(a) for a in n.args])
             return super().ex(n)
@@ -146,4 +175,9 @@ def parse(src: str, func: str | None = None) -> sp.Expr:
             e, _, _ = mathlab.python_to_sympy(src, func)
         finally:
             mathlab.PyToSympy = orig
+    # The lab reader takes a def's first argument as z; a sequence a(n) keeps its n.
+    name = re.escape(func) if func else r"\w+"
+    sig = re.search(r"def\s+" + name + r"\s*\(\s*(\w+)", src)
+    if sig and sig.group(1) == "n":
+        e = e.xreplace({ir.Z: sp.Symbol("n")})
     return e

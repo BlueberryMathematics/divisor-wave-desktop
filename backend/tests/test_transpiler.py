@@ -100,7 +100,7 @@ def test_lean_definition_header():
 
 def test_errors_are_transpile_errors():
     with pytest.raises(TranspileError, match="unknown language"):
-        transpile("z", "maple", "latex")
+        transpile("z", "cobol", "latex")
     with pytest.raises(TranspileError, match="output only"):
         transpile("z", "numpy", "latex")
     with pytest.raises(TranspileError, match="Pseudolang"):
@@ -167,3 +167,67 @@ def test_api(tmp_path, monkeypatch):
         ).status_code
         == 422
     )
+
+
+# OEIS-style programs: the same sequence in each language, checked exactly at integer n
+N = sp.Symbol("n")
+OEIS = {
+    "A000005 + A000010": {  # number of divisors plus Euler's totient
+        "pari": "a(n) = numdiv(n) + eulerphi(n)",
+        "maple": "a := n -> numtheory[tau](n) + numtheory[phi](n)",
+        "mathematica": "DivisorSigma[0, n] + EulerPhi[n]",
+        "pseudolang": "tau(n) + phi(n)",
+    },
+    "Mobius-weighted powers of 2": {
+        "pari": "sum(d = 1, n, moebius(d)*2^d)",
+        "maple": "add(mobius(d)*2^d, d = 1 .. n)",
+        "mathematica": "Sum[MoebiusMu[d] 2^d, {d, 1, n}]",
+        "pseudolang": "sum(d = 1 .. n) [ mobius(d) * 2^d ]",
+    },
+    "product of primes up to n": {
+        "pari": "prod(k = 1, primepi(n), prime(k))",
+        "maple": "mul(ithprime(k), k = 1 .. numtheory[pi](n))",
+        "mathematica": "Product[Prime[k], {k, 1, PrimePi[n]}]",
+        "pseudolang": "prod(k = 1 .. primepi(n)) [ prime(k) ]",
+    },
+    "sigma_2 conditional": {
+        "pari": "if(n < 10, sigma(n, 2), n^2)",
+        "maple": "piecewise(n < 10, numtheory[sigma](n, 2), n^2)",
+        "mathematica": "If[n < 10, DivisorSigma[2, n], n^2]",
+        "pseudolang": "if n < 10 then sigma(n, 2) else n^2",
+    },
+}
+
+
+def _values(e):
+    return [sp.nsimplify(sp.sympify(e).subs(N, v).doit()) for v in (1, 2, 6, 12, 30)]
+
+
+@pytest.mark.parametrize("seq", list(OEIS))
+def test_oeis_programs_agree(seq):
+    forms = {lang: parse(src, lang) for lang, src in OEIS[seq].items()}
+    want = _values(forms["pseudolang"])
+    for lang, e in forms.items():
+        assert _values(e) == want, f"{seq}: {lang} gives {_values(e)}, pseudolang {want}"
+        for out in ("pari", "maple", "mathematica", "pseudolang", "python", "lean"):
+            back = parse(LANGS[out].emit(e), out)
+            assert _values(back) == want, f"{seq}: {lang} -> {out}: {LANGS[out].emit(e)}"
+
+
+def test_oeis_values_are_right():
+    assert _values(parse("numdiv(n) + eulerphi(n)", "pari")) == [2, 3, 6, 10, 16]
+    assert _values(parse("Product[Prime[k], {k, 1, PrimePi[n]}]", "mathematica")) == [
+        1,
+        2,
+        30,
+        2310,
+        6469693230,
+    ]
+
+
+def test_lean_writes_sequences_over_naturals():
+    out = LANGS["lean"].emit(parse("sum(d = 1, n, moebius(d)*2^d)", "pari"))
+    assert "noncomputable def f (n : ℕ) : ℤ :=" in out
+    assert "∑ d ∈ Finset.Icc 1 n, 2 ^ d * ArithmeticFunction.moebius d" in out  # moebius is ℤ-valued
+    out = LANGS["lean"].emit(parse("eulerphi(n) - numdiv(n)", "pari"))
+    assert "(Nat.totient n : ℤ)" in out and "-(ArithmeticFunction.sigma 0 n : ℤ)" in out  # no ℕ subtraction
