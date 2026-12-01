@@ -112,7 +112,11 @@ function RunPage() {
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <StatusBadge status={run.state} />
                 <span>
-                  {run.mode === "orchestrate" ? `Orchestrating ${run.workers} workers` : "Research loop"}
+                  {run.mode === "orchestrate"
+                    ? `Orchestrating ${run.workers} workers`
+                    : run.mode === "identities"
+                      ? "Identity proposals"
+                      : "Research loop"}
                 </span>
                 {run.theme && <span className="text-ink-muted">“{run.theme}”</span>}
                 <span className="ml-auto text-xs text-ink-muted">
@@ -194,7 +198,14 @@ function RoundCard({ round }: { round: RunRound }) {
           {round.outcomes?.map((o, i) => (
             <div key={o.id ?? `${o.name}-${i}`} className="flex flex-col gap-1.5 py-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                {o.id != null && <Badge>#{o.id}</Badge>}
+                {o.id != null &&
+                  (typeof o.id === "string" ? (
+                    <Link to="/identities/$identityId" params={{ identityId: o.id }}>
+                      <Badge>{o.id}</Badge>
+                    </Link>
+                  ) : (
+                    <Badge>#{o.id}</Badge>
+                  ))}
                 <span className="font-medium">{o.name}</span>
                 <StatusBadge status={o.verdict} />
                 {o.score != null && (
