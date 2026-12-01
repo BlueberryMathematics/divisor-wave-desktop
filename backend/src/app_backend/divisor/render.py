@@ -69,6 +69,8 @@ class PlotRequest(BaseModel):
     colormap: Colormap = "viridis"
     # Which renderer drew it: matplotlib here, or the GPU renderer in the app (saved via /plots/snapshot).
     renderer: Literal["matplotlib", "gpu"] = "matplotlib"
+    # GPU renderer only: the saved orbit camera, position xyz then target xyz. matplotlib uses elev/azim.
+    camera: list[float] | None = Field(default=None, min_length=6, max_length=6)
     resolution: float = Field(default=0.15, gt=0, le=5)
     xmin: float = 2.0
     xmax: float = 20.0
@@ -207,9 +209,48 @@ def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> b
     body = W.tobytes()
     if G is not None:
         body += np.nan_to_num(G.astype(np.float32)).tobytes()
+    return _pack(head, body)
+
+
+def _pack(head: dict, body: bytes) -> bytes:
     raw = json.dumps(head).encode()
     raw += b" " * (-(len(raw) + 4) % 4)  # keep the floats 4-byte aligned
     return len(raw).to_bytes(4, "little") + raw + body
+
+
+GRID_MAX_STORED = 400_000
+
+
+def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
+    """Checks a grid from `surface_bytes` and strides it down to at most `max_points` for storage.
+    Raises ValueError on anything that isn't one."""
+    if len(blob) < 8:
+        raise ValueError("Grid too short")
+    n = int.from_bytes(blob[:4], "little")
+    if n % 4 or 4 + n > len(blob):
+        raise ValueError("Bad grid header")
+    head = json.loads(blob[4 : 4 + n])
+    nx, ny = int(head["nx"]), int(head["ny"])
+    layers = 2 if head.get("gamma") else 1
+    floats = np.frombuffer(blob, dtype="<f4", offset=4 + n)
+    if nx < 2 or ny < 2 or floats.size != layers * nx * ny:
+        raise ValueError("Grid size doesn't match its header")
+    step = 1
+    while (-(-nx // step)) * (-(-ny // step)) > max_points:
+        step += 1
+    if step == 1:
+        return blob
+    grids = floats.reshape(layers, ny, nx)[:, ::step, ::step]
+    (x0, x1), (y0, y1) = head["x"], head["y"]
+    last_x, last_y = (nx - 1) // step * step, (ny - 1) // step * step
+    head |= {
+        "nx": grids.shape[2],
+        "ny": grids.shape[1],
+        "x": [x0, x0 + (x1 - x0) * last_x / (nx - 1)],
+        "y": [y0, y0 + (y1 - y0) * last_y / (ny - 1)],
+        "z": [float(grids[0].min()), float(grids[0].max())],
+    }
+    return _pack(head, np.ascontiguousarray(grids, dtype="<f4").tobytes())
 
 
 def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:

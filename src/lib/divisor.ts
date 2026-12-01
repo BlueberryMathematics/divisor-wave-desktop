@@ -41,6 +41,8 @@ export interface PlotParams {
   lighting: boolean;
   /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */
   renderer: "matplotlib" | "gpu";
+  /** GPU renderer only: saved orbit camera, position xyz then target xyz. */
+  camera?: number[] | null;
 }
 
 export type PlotScale = "auto" | "log" | "soft";
@@ -96,6 +98,8 @@ export interface Plot {
   title: string;
   created: string;
   params: PlotParams;
+  /** A GPU plot stored with its grid: opens as a rotatable 3D view. */
+  interactive?: boolean;
 }
 
 export interface UserFunction {
@@ -154,12 +158,21 @@ export function gridPoints(p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax"
   return Math.max(0, (p.xmax - p.xmin) / p.resolution) * Math.max(0, (p.ymax - p.ymin) / p.resolution);
 }
 
-/** Files a PNG the GPU renderer exported in the gallery, with the request that made it. */
-export async function saveSnapshot(params: PlotParams, png: Blob): Promise<Plot> {
+/** Files a GPU render in the gallery: the PNG, and with `grid` (the raw `/api/grid` bytes) a live 3D plot. */
+export async function saveSnapshot(params: PlotParams, png: Blob, grid?: ArrayBuffer): Promise<Plot> {
   const form = new FormData();
   form.append("params", JSON.stringify(params));
   form.append("file", png, "plot.png");
+  if (grid) form.append("grid", new Blob([grid]), "grid.bin");
   return api<Plot>("/api/plots/snapshot", { method: "POST", body: form });
+}
+
+/** Re-frames a saved GPU plot: new thumbnail, and the camera it reopens at. */
+export async function saveView(plotId: string, png: Blob, camera: number[]): Promise<Plot> {
+  const form = new FormData();
+  form.append("file", png, "plot.png");
+  form.append("camera", JSON.stringify(camera));
+  return api<Plot>(`/api/plots/${plotId}/view`, { method: "PUT", body: form });
 }
 
 export const renderPlot = (params: PlotParams) =>

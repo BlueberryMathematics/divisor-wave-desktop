@@ -14,11 +14,20 @@ export interface Grid {
   W: Float32Array;
   /** Γ-normalized values for "Color by Γ pattern", same layout. */
   G: Float32Array | null;
+  /** The bytes as received, to store with a gallery plot. */
+  raw: ArrayBuffer;
 }
 
 /** The surface a matplotlib render would draw, computed by the backend, for the GPU renderer. */
 export async function fetchGrid(params: PlotParams): Promise<Grid> {
   const res = await apiFetch("/api/grid", { method: "POST", body: JSON.stringify(params) });
+  if (!res.ok) throw new ApiError(res.status, await res.text());
+  return parseGrid(await res.arrayBuffer());
+}
+
+/** A saved GPU plot's grid (the backend recomputes it if the file is gone). */
+export async function fetchSavedGrid(plotId: string): Promise<Grid> {
+  const res = await apiFetch(`/api/plots/${plotId}/grid`);
   if (!res.ok) throw new ApiError(res.status, await res.text());
   return parseGrid(await res.arrayBuffer());
 }
@@ -32,5 +41,6 @@ export function parseGrid(buf: ArrayBuffer): Grid {
     ...head,
     W: floats.subarray(0, size),
     G: head.gamma ? floats.subarray(size, 2 * size) : null,
+    raw: buf,
   };
 }

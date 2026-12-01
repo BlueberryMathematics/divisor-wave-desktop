@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Page } from "@/components/app-shell";
-import { ImageIcon, Trash2 } from "@/components/icons";
+import { ImageIcon, RotateCw, Trash2 } from "@/components/icons";
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,7 +35,7 @@ function Gallery() {
   };
 
   return (
-    <Page title="Gallery" description="Every render, newest first. Open one to pick up its settings.">
+    <Page title="Gallery" description="Every render, newest first. Open one to pick up its settings; 3D ones reopen rotatable.">
       {plots && plots.length === 0 && (
         <EmptyState
           icon={<ImageIcon />}
@@ -59,9 +60,14 @@ function PlotCard({ plot, onOpen, onDelete }: { plot: Plot; onOpen: () => void; 
       <button
         type="button"
         onClick={onOpen}
-        className="aspect-[4/3] bg-black"
+        className="relative aspect-[4/3] bg-black"
         aria-label={`Open ${plot.title}`}
       >
+        {plot.interactive && (
+          <Badge className="absolute right-2 bottom-2 bg-black/70 text-white" title="Opens as a rotatable 3D view">
+            <RotateCw className="size-3" /> 3D
+          </Badge>
+        )}
         {url ? (
           <img src={url} alt={plot.title} className="size-full object-contain" />
         ) : (
