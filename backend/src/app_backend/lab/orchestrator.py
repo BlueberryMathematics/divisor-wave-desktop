@@ -10,7 +10,19 @@ from pathlib import Path
 from .config import LabConfig
 from .engines import Claude, env_with_lab_cli
 from .loop import LoopState
-from .prompts import SYSTEM
+from .prompts import PREDICT_SETS, SYSTEM, THEME_GROUPS
+
+
+def _theme_line(theme: str) -> str:
+    group = THEME_GROUPS.get(theme.strip().lower())
+    if group:
+        lines = "\n".join(f"  - {t}" for t in group)
+        return (
+            f"Focus on {theme}, working through these themes:\n{lines}\n"
+            f"Predictions can name any of: {PREDICT_SETS}."
+        )
+    return f"Focus on: {theme}" if theme else ""
+
 
 BRIEF = """You lead a number-theory lab that studies divisor-wave products. A local model (Qwen, served by
 Unsloth Studio) is your team of proposers; the lab parses, scores and tests whatever they propose.
@@ -50,7 +62,7 @@ def orchestrate(
         workers=run.workers,
         rounds=run.rounds,
         minutes=run.max_minutes,
-        theme_line=f"Focus on: {run.theme}" if run.theme else "",
+        theme_line=_theme_line(run.theme),
         system=SYSTEM,
     )
     args = [

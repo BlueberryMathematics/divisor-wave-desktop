@@ -280,7 +280,7 @@ wheels = [
 [[package]]
 name = "divisor-lab"
 version = "0.1.0"
-source = { git = "https://github.com/BlueberryMathematics/unsloth-skills.git?branch=main#fc54e83cf91f0710f6a87e5d63ba1a58d54ebf71" }
+source = { git = "https://github.com/BlueberryMathematics/unsloth-skills.git?branch=main#160933cafa00b5feab82a5ff68599a0e24b9a21a" }
 dependencies = [
     { name = "matplotlib" },
     { name = "mpmath" },

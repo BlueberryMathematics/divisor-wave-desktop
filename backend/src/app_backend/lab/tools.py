@@ -9,11 +9,9 @@ from . import store
 from .config import LabConfig
 from .loop import LoopConfig, LoopState, run_round
 from .loop import test_proposal as _test
+from .prompts import PREDICT_SETS
 
-PREDICTIONS = (
-    "zero_at:SET or pole_at:SET with SET one of primes, composites, squarefree, nonsquarefree, even, "
-    "odd, integers; or finite, integer, none"
-)
+PREDICTIONS = f"zero_at:SET or pole_at:SET with SET one of {PREDICT_SETS}; or finite, integer, none"
 
 
 def _short(rows: list[dict], keys=("id", "name", "family", "score", "status", "latex")) -> list[dict]:

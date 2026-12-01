@@ -1,5 +1,38 @@
 """Prompts for the research loop, from divisor-wave-papers/tools/research_loop.py."""
 
+PREDICT_SETS = (
+    "primes, composites, squarefree, nonsquarefree, even, odd, integers, "
+    "twin_primes, twin_lesser, cousin_primes, sexy_primes, prime_triplets, prime_quadruplets, isolated_primes, "
+    "sophie_germain, safe_primes, chen_primes, balanced_primes, primes_1mod4, gaussian_inert, eisenstein_inert, "
+    "mersenne_primes, mersenne_exponents, fermat_primes, proth_primes, pierpont_primes, thabit_primes, "
+    "cullen_primes, woodall_primes, factorial_primes, primorial_primes, prime_powers, semiprimes, sphenic, "
+    "almost_prime_3, carmichael; any of them prefixed not_ for the complement (not_primes = 1 and composites)"
+)
+
+# Sieves for the prime classes behind the big conjectures (twin primes, k-tuples, Mersenne, Sophie Germain...).
+# Each names the set its zeros or poles should land on, so the lab can check it on 2..60.
+SIEVE_THEMES = [
+    "twin prime sieve: combine a composite indicator at z and at z+2 (e.g. a product or sum of prod sin(pi z/k)/(z-k) "
+    "and the same at z+2) so the zero or pole set is twin_lesser, twin_primes, or not_twin_lesser",
+    "prime k-tuple sieves: shift a prime/composite indicator by the k-tuple offsets (0,2,6), (0,4,6), (0,2,6,8) and "
+    "multiply or add the shifted copies; target prime_triplets or prime_quadruplets",
+    "cousin and sexy prime sieves: shifts by 4 and 6 of a composite indicator; target cousin_primes or sexy_primes",
+    "Sophie Germain and safe prime sieves: compose an indicator with z -> 2z+1 or z -> (z-1)/2; target "
+    "sophie_germain or safe_primes",
+    "Mersenne sieves: an indicator evaluated at 2^z - 1 (or prod over k of sin(pi (2^z - 1)/k)/(2^z-1-k)); target "
+    "mersenne_exponents, and at z itself target mersenne_primes",
+    "Fermat, Proth, Pierpont, Thabit, Cullen, Woodall: indicators composed with 2^(2^z)+1, 3*2^z-1, z*2^z+1, "
+    "z*2^z-1; predict which z give primes (zero or pole sets among the matching prime class sets)",
+    "Chen and almost-prime sieves: products whose zeros count prime factors (Omega), e.g. powers of the composite "
+    "sieve; target semiprimes, sphenic, almost_prime_3 or chen_primes",
+    "Gaussian and Eisenstein splitting: indicators combined with cos(pi z/2), cos(2 pi z/3) or sin(pi (z-1)/4) so "
+    "zeros or poles land on primes_1mod4, gaussian_inert or eisenstein_inert",
+    "isolated and balanced primes, prime gaps: indicators at z-2, z+2 or at z +- g; target isolated_primes or "
+    "balanced_primes",
+]
+
+THEME_GROUPS = {"prime sieves": SIEVE_THEMES}
+
 THEMES = [
     "divisibility sieves prod sin(pi z / g(k)) for NEW integer-valued g(k) >= k (k^2+k+1? 2k-1? k(k+2)? lcm-like?): predict which integers are zeros",
     "removing trivial zeros: divide a product by the factor that vanishes for a trivial reason (like (z-k) for sin(pi z/k)) and predict the remaining zero set",
@@ -39,8 +72,7 @@ Already in the lab, do NOT propose these or trivial rewrites of them:
 {seen}
 
 Propose {n} NEW formulas in the lab's LaTeX. For each give a one-line idea and at most one prediction the lab can
-test on integer points 2..60: zero_at:SET or pole_at:SET with SET one of primes, composites, squarefree,
-nonsquarefree, even, odd, integers; or finite, integer, none. Do not reason or explain in the reply: any line that does not start with NAME:, LATEX:, IDEA: or PREDICT:, or is not
+test on integer points 2..60: zero_at:SET or pole_at:SET with SET one of {sets}; or finite, integer, none. Do not reason or explain in the reply: any line that does not start with NAME:, LATEX:, IDEA: or PREDICT:, or is not
 ---, is thrown away. IDEA is at most 25 words. Reply with ONLY these blocks (plain text, LaTeX written normally):
 NAME: short name
 LATEX: the formula
