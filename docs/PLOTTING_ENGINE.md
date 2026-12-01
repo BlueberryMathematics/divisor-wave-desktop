@@ -107,6 +107,32 @@ this branch's first commit:
 - GPU timings are wall time from submit to `onSubmittedWorkDone` after warm-up; the first dispatch
   includes shader compilation (~100 ms).
 
+## Phase 1: the GPU renderer in the app
+
+The Plot page has a **Renderer: matplotlib | GPU** switch over the same plot request. The GPU side
+does not evaluate on the GPU yet; it renders on it. The backend computes exactly the surface matplotlib
+would draw (`render.surface()`: resolve, `compute_grid`, scale, spike clip, Γ colors) and sends it as
+float32 from `POST /api/grid`, so library functions, custom LaTeX and lab formulas all work today and the
+two renderers can't drift. The frontend draws it with three.js `WebGPURenderer`, which drops to WebGL2 by
+itself where there is no WebGPU, using matplotlib's own colormap tables. Orbit and zoom are live; Export PNG
+renders at 2x off screen and saves to the gallery through `POST /api/plots/snapshot` with
+`renderer: "gpu"`. GPU evaluation (the WGSL library from phase 0) slots in behind the same grid later.
+
+![GPU renderer vs matplotlib](img/gpu-vs-matplotlib.png)
+
+Same requests, M5 Mac, WebGPU backend:
+
+| plot | points | matplotlib render | GPU |
+|---|---|---|---|
+| library fn 2, Re 2..20, Im −5..5, res 0.03 | 200,400 | 3.5 s per PNG, fixed view | grid fetch, then rotate and zoom at display rate |
+| library fn 15, same region | 200,400 | 4.8 s | 2.5 s to first frame (grid on the CPU), then live |
+| lab #296, Re 0..30, Im −9..9, res 0.05 | 216,000 | 3.7 s | live, correct depth sorting where matplotlib's painter sort smears the walls |
+
+Where it runs: a native `WKWebView` on macOS 26.6 (probed with a small Swift harness, the same engine
+Tauri uses) reports `navigator.gpu`, gets an adapter and a device (2 GB max buffer) and has WebGL2.
+The app's CSP needs nothing new: three.js WebGPU uses no `eval`, and the grid is a `fetch`.
+Linux WebKitGTK takes the WebGL2 path.
+
 ## Precision
 
 WGSL has no portable float64 (WebGPU has no `f64`; wgpu's `SHADER_F64` works on Vulkan and DX12 but not
@@ -169,13 +195,13 @@ flowchart LR
 | 0 (this branch) | prototype in `engine/web/`: function 2 evaluated in a WGSL compute shader in the log domain, a depth-buffered 3D surface with orbit, and per-pixel domain coloring; matplotlib's render of the same region beside it | it runs in a WebGPU browser and the shape matches the matplotlib PNG |
 | 1 | WGSL shader library: complex arithmetic, ln\|·\|/arg accumulation, sin/cos/exp/log on complex, Γ and log-Γ (Lanczos), floor-bounded products and sums; tests that compare each library function against `compute.py` on a grid | the 32 library functions agree with NumPy within a stated tolerance |
 | 2 | WGSL emitter in the transpiler (`transpile(src, "latex", "wgsl")`), so lab formulas render on the GPU | lab formulas with products/sums render without hand-written shaders |
-| 3 | a `renderer` choice on the Plot page (matplotlib or GPU) over the same request: surface, domain coloring, contours, Green's rings; coarse-while-dragging LOD | the same plot request renders in both, side by side, and Leo can rotate #296 at 60 fps on the Mac and on tester |
+| 3 | (renderer picker landed early, see phase 1) a `renderer` choice on the Plot page (matplotlib or GPU) over the same request: surface, domain coloring, contours, Green's rings; coarse-while-dragging LOD | the same plot request renders in both, side by side, and Leo can rotate #296 at 60 fps on the Mac and on tester |
 | 4 | `engine/` Rust crate: headless PNG at any size, SVG/PDF axes, PyO3 module for the backend and lab-runner | paper figures and lab thumbnails come from the engine |
 | 5 | Linux fallback (WebGL2 path) and, if needed, a native wgpu layer under the webview | all three OSes interactive |
 
 ## Open questions
 
-- Is WebGPU on by default in WKWebView on macOS 26 (it is in Safari 26)? Checked in the app before phase 3.
+- ~~Is WebGPU on by default in WKWebView on macOS 26?~~ Yes, checked on 26.6 (see phase 1).
 - Smart App Control on tester blocks unsigned native binaries we build. The webview path avoids that;
   the native `engine/` crate would need to ship inside the signed app bundle, not be built on tester.
 
