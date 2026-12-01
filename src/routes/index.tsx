@@ -26,9 +26,12 @@ import {
   gridPoints,
   MAX_POINTS,
   renderPlot,
+  SCALE_CHOICES,
+  scaleChoice,
   stopRender,
   useApi,
   usePlotImage,
+  withScale,
 } from "@/lib/divisor";
 import { selection } from "@/lib/plot-source";
 import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
@@ -118,7 +121,7 @@ function PlotPage() {
   return (
     <Page
       title={shown.title ?? "Plot"}
-      description={`${params.mode.toUpperCase()} · ${params.normalize ? "normalized" : "raw"} · ${Math.round(points).toLocaleString()} points`}
+      description={`${params.mode.toUpperCase()} · ${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
         busy ? (
           <div className="flex items-center gap-3">
@@ -185,9 +188,19 @@ function PlotPage() {
       <Inspector>
         <InspectorSection title="Function">
           <FunctionPicker functions={functions} />
-          <Switch size="sm" checked={params.normalize} onCheckedChange={(normalize) => set({ normalize })}>
-            Normalize (divide by Γ)
-          </Switch>
+          <Field>
+            <FieldLabel>Scale</FieldLabel>
+            <SegmentedControl
+              size="sm"
+              aria-label="Scale"
+              value={scaleChoice(params)}
+              onValueChange={(c) => set(withScale(c))}
+              options={SCALE_CHOICES.map(({ value, label }) => ({ value, label }))}
+            />
+            <p className="text-ink-muted text-xs">
+              {SCALE_CHOICES.find((c) => c.value === scaleChoice(params))?.hint}
+            </p>
+          </Field>
         </InspectorSection>
 
         <InspectorSection title="View">

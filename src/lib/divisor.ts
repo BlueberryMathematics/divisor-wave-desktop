@@ -19,6 +19,8 @@ export interface PlotParams {
   latex: string | null;
   mode: "2d" | "3d";
   normalize: boolean;
+  /** "log" / "soft" plot the raw function on a monotone scale; "auto" follows `normalize`. */
+  scale: PlotScale;
   colormap: Colormap;
   resolution: number;
   xmin: number;
@@ -31,6 +33,32 @@ export interface PlotParams {
   beta: number | null;
   col_normalize: boolean;
   power_stretch: number;
+}
+
+export type PlotScale = "auto" | "log" | "soft";
+
+/** The Plot page's one "Scale" choice, which the backend carries as `normalize` + `scale`. */
+export type ScaleChoice = "raw" | "gamma" | "log" | "soft";
+
+export const SCALE_CHOICES: { value: ScaleChoice; label: string; hint: string }[] = [
+  { value: "raw", label: "Raw", hint: "The function as computed." },
+  {
+    value: "gamma",
+    label: "Γ",
+    hint: "W / Γ(W): peaks near W ≈ 1.5 and folds tall values back to 0, so poles look like hollow tubes.",
+  },
+  { value: "log", label: "Log", hint: "sign(W)·log(1 + |W|): poles keep rising, heights stay comparable." },
+  { value: "soft", label: "Soft cap", hint: "W / (1 + |W|): poles rise all the way to a flat top at 1." },
+];
+
+export function scaleChoice(p: Pick<PlotParams, "normalize" | "scale">): ScaleChoice {
+  if (p.scale === "log" || p.scale === "soft") return p.scale;
+  return p.normalize ? "gamma" : "raw";
+}
+
+export function withScale(choice: ScaleChoice): Pick<PlotParams, "normalize" | "scale"> {
+  if (choice === "log" || choice === "soft") return { normalize: false, scale: choice };
+  return { normalize: choice === "gamma", scale: "auto" };
 }
 
 export interface Plot {
@@ -69,6 +97,7 @@ export const DEFAULT_PARAMS: PlotParams = {
   latex: null,
   mode: "3d",
   normalize: true,
+  scale: "auto",
   colormap: "jet",
   resolution: 0.15,
   xmin: 2,
@@ -103,7 +132,7 @@ export const fitCoefficients = (p: PlotParams) =>
     body: JSON.stringify({
       function: p.function,
       latex: p.latex,
-      normalize: p.normalize,
+      normalize: p.normalize && p.scale === "auto",
       xmin: p.xmin,
       xmax: p.xmax,
       ymin: p.ymin,

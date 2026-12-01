@@ -141,3 +141,31 @@ def test_clip_spikes_caps_poles_and_leaves_normal_grids_alone():
     spiky[3, 3], spiky[5, 5] = 1e304, np.inf
     out, cap = clip_spikes(spiky)
     assert cap is not None and cap < 10 and np.isfinite(out).all() and out.max() == cap
+
+
+def test_monotone_scales_keep_poles_rising_where_gamma_folds():
+    import numpy as np
+    import scipy.special
+
+    from app_backend.divisor.render import PlotRequest, apply_scale, norm_flag, title_for
+
+    w = np.array([0.0, 0.5, 1.5, 10.0, 1e3, 1e6])
+    gamma = w[1:] / scipy.special.gamma(w[1:])
+    assert gamma[-1] < gamma[1]  # Γ normalize folds the tallest value back below a small one
+    for scale in ("log", "soft"):
+        out = apply_scale(w, scale)
+        assert np.all(np.diff(out) > 0) and out[0] == 0
+    assert apply_scale(w, "soft").max() < 1 and apply_scale(np.array([1e300]), "soft")[0] <= 1
+    assert np.allclose(apply_scale(-w, "log"), -apply_scale(w, "log"))
+
+    req = PlotRequest(function="2", normalize=True, scale="soft")
+    assert norm_flag(req) == "N" and "Soft cap" in title_for(req, "f")
+    assert norm_flag(PlotRequest(function="2", normalize=True)) == "Y"
+
+
+def test_soft_scale_renders(client):
+    r = client.post(
+        "/api/plots", headers=AUTH, json={**SMALL, "function": "2", "normalize": True, "scale": "soft"}
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["params"]["scale"] == "soft"

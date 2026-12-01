@@ -59,6 +59,9 @@ class PlotRequest(BaseModel):
     latex: str | None = Field(default=None, max_length=4000)
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
+    # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
+    # (W / Γ(W)) peaks near W ≈ 1.5 and folds large values back to 0.
+    scale: Literal["auto", "log", "soft"] = "auto"
     colormap: Colormap = "viridis"
     resolution: float = Field(default=0.15, gt=0, le=5)
     xmin: float = 2.0
@@ -82,8 +85,25 @@ class PlotRequest(BaseModel):
         return self
 
 
+SCALE_TAGS = {"log": "[Log scale]", "soft": "[Soft cap W/(1+W)]"}
+
+
+def apply_scale(W: np.ndarray, scale: str) -> np.ndarray:
+    """Monotone rescaling of the raw surface: signed log1p, or W / (1 + |W|) into (-1, 1)."""
+    W = np.asarray(W, dtype=float)
+    if scale == "log":
+        return np.sign(W) * np.log1p(np.abs(W))
+    if scale == "soft":
+        return W / (1 + np.abs(W))
+    return W
+
+
+def norm_flag(req: PlotRequest) -> str:
+    return "Y" if req.normalize and req.scale == "auto" else "N"
+
+
 def title_for(req: PlotRequest, name: str) -> str:
-    parts = [name, "[Normalized]" if req.normalize else "[Raw]"]
+    parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
     if any(coeffs):
         parts.append("[" + ", ".join(c for c in coeffs if c) + "]")
@@ -104,7 +124,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
 
         W = expr.compute_grid(
             formula,
-            "Y" if req.normalize else "N",
+            norm_flag(req),
             X,
             Y,
             m=req.m,
@@ -115,7 +135,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
     else:
         W = compute_grid(
             req.function,
-            "Y" if req.normalize else "N",
+            norm_flag(req),
             X,
             Y,
             m_override=req.m,
@@ -123,7 +143,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             col_normalize=req.col_normalize,
             power_stretch=req.power_stretch,
         )
-    W, clipped = clip_spikes(W)
+    W, clipped = clip_spikes(apply_scale(W, req.scale))
     cmap = plt.get_cmap(req.colormap)
     title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
 

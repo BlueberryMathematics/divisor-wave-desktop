@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Tex } from "@/components/tex";
-import { DEFAULT_PARAMS, gridPoints, MAX_POINTS } from "./divisor";
+import { DEFAULT_PARAMS, gridPoints, MAX_POINTS, SCALE_CHOICES, scaleChoice, withScale } from "./divisor";
 
 describe("gridPoints", () => {
   it("counts points across both ranges", () => {
@@ -23,5 +23,15 @@ describe("Tex", () => {
     expect(container.querySelector(".katex")).not.toBeNull();
     rerender(<Tex>{String.raw`\frac{`}</Tex>);
     expect(container.textContent).toContain("\\frac{");
+  });
+});
+
+describe("scale choice", () => {
+  it("round-trips every choice through normalize + scale", () => {
+    for (const { value } of SCALE_CHOICES) expect(scaleChoice(withScale(value))).toBe(value);
+  });
+  it("keeps saved params on Γ normalize by default", () => {
+    expect(scaleChoice(DEFAULT_PARAMS)).toBe("gamma");
+    expect(scaleChoice({ normalize: false, scale: "auto" })).toBe("raw");
   });
 });
