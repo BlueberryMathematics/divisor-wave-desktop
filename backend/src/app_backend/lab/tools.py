@@ -56,7 +56,11 @@ def list_hypotheses(cfg: LabConfig, db: Path, status: str = "supported", limit: 
 
 
 def add_and_test(cfg: LabConfig, db: Path, latex: str, name: str = "", idea: str = "", predict: str = "none"):
-    return _test(db, {"latex": latex, "name": name, "idea": idea, "predict": predict}, 0, "chat", "chat")
+    o = _test(db, {"latex": latex, "name": name, "idea": idea, "predict": predict}, 0, "chat", "chat")
+    if rounds := os.environ.get("DIVISOR_LAB_ROUNDS"):  # the lead's own formulas count toward the run too
+        with open(rounds, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"lead": True, "outcomes": [o]}, default=str) + "\n")
+    return o
 
 
 def propose_batch(cfg: LabConfig, db: Path, theme: str, n: int = 6, workers: int = 4, focus: str = ""):

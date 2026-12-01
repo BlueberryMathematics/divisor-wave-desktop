@@ -126,7 +126,9 @@ def orchestrate(
         )
         for entry in entries[seen_rounds:]:
             outs = entry.get("outcomes", [])
-            st.round, st.proposed = entry.get("round", st.round + 1), st.proposed + len(outs)
+            if not entry.get("lead"):  # the lead's own add-and-test isn't a round
+                st.round = entry.get("round", st.round + 1)
+            st.proposed += len(outs)
             st.added += sum(1 for o in outs if o.get("id"))
             st.supported += sum(1 for o in outs if o.get("verdict") == "supported")
             on_round(entry, st)

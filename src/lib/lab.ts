@@ -34,6 +34,7 @@ export interface LabMachine {
   state: "idle" | "running" | "offline";
   run_id: string | null;
   round: number;
+  lead?: boolean;
   rounds: number;
   updated: string;
 }
@@ -208,6 +209,7 @@ export interface Run {
   state: RunState;
   rounds: number;
   round: number;
+  lead?: boolean;
   proposed: number;
   added: number;
   supported: number;
@@ -231,6 +233,7 @@ export interface RoundOutcome {
 
 export interface RunRound {
   round: number;
+  lead?: boolean;
   themes: string[];
   focus: string;
   seconds: number;
