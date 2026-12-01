@@ -128,3 +128,16 @@ def test_fit_works_for_custom_and_lab(client):
         res = client.post("/api/coefficients", headers=AUTH, json=body)
         assert res.status_code == 200, res.text
         assert res.json()["samples"] > 0
+
+
+def test_clip_spikes_caps_poles_and_leaves_normal_grids_alone():
+    import numpy as np
+
+    from app_backend.divisor.render import clip_spikes
+
+    smooth = np.linspace(0, 2, 400).reshape(20, 20)
+    assert clip_spikes(smooth)[1] is None
+    spiky = smooth.copy()
+    spiky[3, 3], spiky[5, 5] = 1e304, np.inf
+    out, cap = clip_spikes(spiky)
+    assert cap is not None and cap < 10 and np.isfinite(out).all() and out.max() == cap

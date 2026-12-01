@@ -123,7 +123,9 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             col_normalize=req.col_normalize,
             power_stretch=req.power_stretch,
         )
+    W, clipped = clip_spikes(W)
     cmap = plt.get_cmap(req.colormap)
+    title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
 
     with plt.style.context("dark_background"):
         if req.mode == "2d":
@@ -141,15 +143,33 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax.view_init(elev=req.elev, azim=req.azim)
             ax.set_box_aspect((5, 5, 1))
             ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
-            ax.set_zlabel("Value")
+            ax.set_zlabel("Value", labelpad=12)
         ax.set_xlabel("Real Axis")
         ax.set_ylabel("Imaginary Axis")
-        ax.set_title(title_for(req, name))
+        ax.set_title(title)
 
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
         plt.close(fig)
     return buf.getvalue()
+
+
+def clip_spikes(W: np.ndarray) -> tuple[np.ndarray, float | None]:
+    """Caps poles so a few near-infinite points don't flatten the whole surface.
+
+    Returns the grid and the cap (None when nothing was clipped). Non-finite points become the cap.
+    """
+    W = np.asarray(W, dtype=float)
+    finite = np.isfinite(W)
+    if not finite.any():
+        return np.zeros_like(W), None
+    mag = np.abs(W[finite])
+    cap = float(np.percentile(mag, 99.5)) * 2
+    peak = float(mag.max())
+    if finite.all() and (cap <= 0 or peak <= cap * 5):
+        return W, None
+    cap = cap if cap > 0 else peak
+    return np.clip(np.where(finite, W, cap), -cap, cap), cap
 
 
 class Coefficients(BaseModel):
