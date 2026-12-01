@@ -27,7 +27,7 @@ LANGS: dict[str, Lang] = {
     "python": Lang("python", "Python (NumPy/SciPy)", python.parse, python.emit),
     "numpy": Lang("numpy", "NumPy, vectorized (renderer)", None, python.emit_numpy),
     "pseudolang": Lang("pseudolang", "Pseudolang", pseudolang.parse, pseudolang.emit),
-    "lean": Lang("lean", "Lean 4 / Mathlib (syntactic)", lean.parse, lean.emit),
+    "lean": Lang("lean", "Lean 4 / Mathlib", lean.parse, lean.emit),
     "mathematica": Lang("mathematica", "Mathematica (OEIS %t)", mathematica.parse, mathematica.emit),
     "maple": Lang("maple", "Maple (OEIS %p)", maple.parse, maple.emit),
     "pari": Lang("pari", "PARI/GP (OEIS)", pari.parse, pari.emit),

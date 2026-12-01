@@ -54,6 +54,8 @@ def evaluate(expr: sp.Expr, points=SAMPLES, values: dict | None = None) -> np.nd
     names = params(expr)
     vals = {p: 0.37 + 0.011 * i for i, p in enumerate(names)}
     vals.update(values or {})
+    if _dependent_bounds(expr):
+        return _evaluate_symbolic(expr, points, vals)
     try:
         f, _, _ = mathlab.compile_expr(expr)
     except ValueError:  # no vectorized translation (Piecewise, logic): evaluate symbolically per point
@@ -68,6 +70,13 @@ def evaluate(expr: sp.Expr, points=SAMPLES, values: dict | None = None) -> np.nd
             v = complex("nan")
         out.append(v)
     return np.array(out)
+
+
+def _dependent_bounds(expr) -> bool:
+    """A bound that uses another index (k up to 2n): mathlab's NumPy printer nests those the wrong way."""
+    bigs = list(expr.atoms(sp.Product, sp.Sum))
+    idx = {lim[0] for b in bigs for lim in b.limits}
+    return any((lim[1].free_symbols | lim[2].free_symbols) & idx for b in bigs for lim in b.limits)
 
 
 def _evaluate_symbolic(expr, points, vals) -> np.ndarray:

@@ -59,6 +59,7 @@ FUNCS = {
     sp.zeta: ("riemannZeta", None),
     sp.arg: ("Complex.arg", None),
     sp.conjugate: ("(starRingEnd ℂ)", None),
+    sp.sign: (None, "Real.sign"),
 }
 
 
@@ -68,6 +69,14 @@ def _real_valued(e) -> bool:
 
 class Printer(InfixPrinter):
     pow_op = " ^ "
+    rels = {
+        sp.StrictLessThan: "<",
+        sp.LessThan: "≤",
+        sp.StrictGreaterThan: ">",
+        sp.GreaterThan: "≥",
+        sp.Equality: "=",
+        sp.Unequality: "≠",
+    }
 
     def __init__(self, nat: frozenset = frozenset(), want=None):
         self.want = [want]
@@ -110,7 +119,7 @@ class Printer(InfixPrinter):
             t = self.ty(e.base)
             return C if t == C else R
         if isinstance(e, sp.Pow) and not (e.exp.is_Integer and e.exp > 0) and self.ty(e.base) in (N, ZZ):
-            return R
+            return max(R, self.ty(e.exp) or R)
         if isinstance(e, sp.Mul) and any(
             isinstance(f, sp.Pow) and f.exp.could_extract_minus_sign() for f in e.args
         ):
@@ -159,7 +168,7 @@ class Printer(InfixPrinter):
         if e is sp.EulerGamma:
             return "Real.eulerMascheroniConstant", ATOM
         if e is sp.GoldenRatio:
-            return "goldenRatio", ATOM
+            return "Real.goldenRatio", ATOM
         if isinstance(e, sp.Rational) and not isinstance(e, sp.Integer):
             return f"{e.p} / {e.q}", MUL
         if isinstance(e, sp.Abs):
@@ -180,10 +189,15 @@ class Printer(InfixPrinter):
             return f"Complex.log (Complex.Gamma ({self.p(e.args[0])[0]}))", ATOM
         if e.func in FUNCS:
             cname, rname = FUNCS[e.func]
-            name = cname if (self.ctx() == C or rname is None) else rname
-            if name.startswith("Complex") or name in ("riemannZeta", "(starRingEnd ℂ)"):
-                self.want[-1] = C
+            real_args = all(self.ty(a) in (None, N, ZZ, R) for a in e.args)
+            name = rname if rname and (real_args or cname is None) else cname
+            self.want[-1] = R if name == rname else C
             return f"{name} ({', '.join(self.p(a)[0] for a in e.args)})", ATOM
+        if isinstance(e, (sp.Min, sp.Max)):
+            self.want[-1] = R
+            args = " ".join(_atom(self.p(a)[0]) for a in e.args)
+            # pinned to ℝ: an outer `(… : ℂ)` would otherwise elaborate max at ℂ, which has no order
+            return f"({'min' if isinstance(e, sp.Min) else 'max'} {args} : ℝ)", ATOM
         nt = self._nt(e)
         if nt:
             return nt
@@ -254,14 +268,17 @@ class Printer(InfixPrinter):
 
     def big(self, e):
         op = "∏" if isinstance(e, sp.Product) else "∑"
-        body = self.p(e.function)[0]
-        for var, lo, hi in reversed(e.limits):
+        body, prec = self.p(e.function)
+        if prec < MUL:  # Mathlib reads a big-operator body at precedence 67, so `+`/`-` would escape it
+            body = f"({body})"
+        for var, lo, hi in e.limits:  # limits run innermost first
             self.want.append(N)
             try:
                 los, his = self.p(lo)[0], self.p(hi)[0]
             finally:
                 self.want.pop()
-            body = f"({op} {name_out(var.name)} ∈ Finset.Icc {_atom(los)} {_atom(his)}, {body})"
+            los = f"({los} : ℕ)" if los.isdigit() and his.isdigit() else _atom(los)
+            body = f"({op} {name_out(var.name)} ∈ Finset.Icc {los} {_atom(his)}, {body})"
         return body, ATOM
 
     def piecewise(self, e):
@@ -280,6 +297,7 @@ def _leaf(e) -> bool:
         isinstance(e, (sp.Symbol, sp.floor, sp.ceiling, sp.Abs, sp.re, sp.im, sp.arg))
         or e in (sp.pi, sp.E, sp.EulerGamma, sp.GoldenRatio)
         or (isinstance(e, sp.Function) and e.func in FUNCS)
+        or isinstance(e, (sp.Min, sp.Max))
     )
 
 
@@ -291,7 +309,32 @@ def name_out(n: str) -> str:
     return GREEK.get(n, RESERVED.get(n, n))
 
 
+_OPAQUE = {sp.erf: "erf"}  # no Mathlib definition yet: declared opaque so the def still elaborates
+
+
+def _prepare(e: sp.Expr) -> sp.Expr:
+    """Rewrite what Mathlib has no name for: sec/csc, complex arcsin/arccos and sign."""
+    cplx = lambda a: Printer().ty(a) == C  # noqa: E731
+    e = e.replace(lambda x: isinstance(x, sp.sec), lambda x: 1 / sp.cos(x.args[0]))
+    e = e.replace(lambda x: isinstance(x, sp.csc), lambda x: 1 / sp.sin(x.args[0]))
+    e = e.replace(
+        lambda x: isinstance(x, (sp.asin, sp.acos)) and cplx(x.args[0]), lambda x: x.rewrite(sp.log)
+    )
+    return e.replace(
+        lambda x: isinstance(x, sp.sign) and cplx(x.args[0]), lambda x: x.args[0] / sp.Abs(x.args[0])
+    )
+
+
+def _opaques(e: sp.Expr) -> str:
+    decls = sorted(
+        {_OPAQUE[f.func] for f in e.atoms(sp.Function) if f.func in _OPAQUE}
+        | {f.func.__name__ for f in e.atoms(sp.core.function.AppliedUndef)}
+    )
+    return "".join(f"opaque {d} : ℂ → ℂ\n" for d in decls) + ("\n" if decls else "")
+
+
 def emit(e: sp.Expr, name: str = "f") -> str:
+    e = _prepare(e)
     ps = ir.params(e)
     grid = {s.name for s in e.free_symbols} & set(ir.GRID)
     if not grid and "n" in ps:  # an integer sequence a(n), the OEIS shape: n is ℕ, the value ℤ
@@ -300,7 +343,7 @@ def emit(e: sp.Expr, name: str = "f") -> str:
         args = "(n : ℕ)" + (f" ({' '.join(name_out(p) for p in rest)} : ℝ)" if rest else "")
         t = max(pr.ty(e) or ZZ, ZZ)
         return (
-            f"-- Lean 4 + Mathlib, syntactic only (not elaborated)\n"
+            f"-- Lean 4 + Mathlib, syntactic only (not elaborated)\n{_opaques(e)}"
             f"noncomputable def {name} {args} : {TYPE[t]} :=\n  {pr(e)}\n"
         )
     pr = Printer()
@@ -308,7 +351,7 @@ def emit(e: sp.Expr, name: str = "f") -> str:
     body = pr(e)
     args = "(z : ℂ)" + (f" ({' '.join(name_out(p) for p in ps)} : ℝ)" if ps else "")
     return (
-        f"-- Lean 4 + Mathlib, syntactic only (not elaborated)\n"
+        f"-- Lean 4 + Mathlib, syntactic only (not elaborated)\n{_opaques(e)}"
         f"noncomputable def {name} {args} : {TYPE[t if t is not None and t >= R else R]} :=\n  {body}\n"
     )
 
@@ -348,6 +391,7 @@ LEAN_CONSTS = {
     "Complex.I": sp.I,
     "Real.eulerMascheroniConstant": sp.EulerGamma,
     "goldenRatio": sp.GoldenRatio,
+    "Real.goldenRatio": sp.GoldenRatio,
     "true": sp.true,
     "false": sp.false,
     "True": sp.true,
@@ -487,4 +531,5 @@ class Reader(Parser):
 def parse(src: str) -> sp.Expr:
     if ":=" in src:
         src = src.split(":=", 1)[1]
+    src = src.replace("(starRingEnd ℂ)", "conj")
     return Reader(tokenize(src)).parse()
