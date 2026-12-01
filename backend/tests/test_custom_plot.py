@@ -182,3 +182,10 @@ def test_gamma_colors_render_on_a_log_surface(client):
     r = client.post("/api/plots", headers=AUTH, json=body)
     assert r.status_code == 201, r.text
     assert r.json()["params"]["color_by"] == "gamma"
+
+
+def test_lighting_renders_on_gamma_surface(client):
+    body = {**SMALL, "mode": "3d", "function": "2", "normalize": True, "lighting": True, "height": 3}
+    r = client.post("/api/plots", headers=AUTH, json=body)
+    assert r.status_code == 201, r.text
+    assert r.json()["params"]["lighting"] is True

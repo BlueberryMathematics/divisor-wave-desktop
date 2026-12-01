@@ -37,6 +37,8 @@ export interface PlotParams {
   height: number;
   /** "gamma" paints a 3D surface with the Γ-normalized values instead of its own height. */
   color_by: "height" | "gamma";
+  /** Shade a 3D surface with a light source. */
+  lighting: boolean;
 }
 
 export type PlotScale = "auto" | "log" | "soft";
@@ -120,6 +122,7 @@ export const DEFAULT_PARAMS: PlotParams = {
   power_stretch: 1,
   height: 1,
   color_by: "height",
+  lighting: false,
 };
 
 /** Same cap as the backend's MAX_POINTS, so the form can say so before sending. */

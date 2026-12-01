@@ -255,6 +255,9 @@ function PlotPage() {
                 step={0.25}
                 onChange={(height) => set({ height })}
               />
+              <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
+                Lighting
+              </Switch>
               {scaleChoice(params) !== "gamma" && (
                 <Switch
                   size="sm"

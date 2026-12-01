@@ -80,6 +80,8 @@ class PlotRequest(BaseModel):
     height: float = Field(default=1.0, ge=0.25, le=6)
     # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
     color_by: Literal["height", "gamma"] = "height"
+    # Shade a 3D surface with a light source, so steep walls read as shapes.
+    lighting: bool = False
 
     @model_validator(mode="after")
     def _check_region(self) -> "PlotRequest":
@@ -195,9 +197,16 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax = fig.add_subplot(111, projection="3d")
             ax.view_init(elev=req.elev, azim=req.azim)
             ax.set_box_aspect((5, 5, req.height))
-            if G is not None:
-                rgb = cmap(np.clip(np.nan_to_num(G) / 2.0, 0, 1))[..., :3]
-                shaded = LightSource(azdeg=315, altdeg=35).shade_rgb(rgb, W, blend_mode="soft", vert_exag=0.3)
+            if G is not None or req.lighting:
+                if G is not None:
+                    rgb = cmap(np.clip(np.nan_to_num(G) / 2.0, 0, 1))[..., :3]
+                else:
+                    lo, hi = float(np.nanmin(W)), float(np.nanmax(W))
+                    rgb = cmap((W - lo) / (hi - lo) if hi > lo else np.zeros_like(W))[..., :3]
+                # Γ-normalized heights span about 0..2, so they need more exaggeration than a log surface.
+                exag = 4.0 if norm_flag(req) == "Y" else 0.3
+                light = LightSource(azdeg=315, altdeg=40)
+                shaded = light.shade_rgb(rgb, W, blend_mode="soft", vert_exag=exag)
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=shaded, shade=False, linewidth=0)
             else:
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
