@@ -55,7 +55,10 @@ def evaluate(expr: sp.Expr, points=SAMPLES, values: dict | None = None) -> np.nd
     vals = {p: 0.37 + 0.011 * i for i, p in enumerate(names)}
     vals.update(values or {})
     if _dependent_bounds(expr):
-        return _evaluate_symbolic(expr, points, vals)
+        try:
+            return evaluate_loops(expr, points, vals)
+        except Exception:  # noqa: BLE001 - something lambdify can't print: the slow, exact path
+            return _evaluate_symbolic(expr, points, vals)
     try:
         f, _, _ = mathlab.compile_expr(expr)
     except ValueError:  # no vectorized translation (Piecewise, logic): evaluate symbolically per point
@@ -77,6 +80,50 @@ def _dependent_bounds(expr) -> bool:
     bigs = list(expr.atoms(sp.Product, sp.Sum))
     idx = {lim[0] for b in bigs for lim in b.limits}
     return any((lim[1].free_symbols | lim[2].free_symbols) & idx for b in bigs for lim in b.limits)
+
+
+_LAMBDAS: dict = {}
+
+
+def _lambda(e, syms):
+    key = (e, syms)
+    if key not in _LAMBDAS:
+        _LAMBDAS[key] = sp.lambdify(syms, e, modules=["scipy", "numpy"])
+    return _LAMBDAS[key]
+
+
+def _loops(e, env: dict, shape) -> np.ndarray:
+    """e over every point at once; a product or sum loops its index, masked by each point's bounds."""
+    if isinstance(e, (sp.Product, sp.Sum)):
+        (v, lo, hi), rest = e.limits[-1], e.limits[:-1]
+        body = type(e)(e.function, *rest) if rest else e.function
+        lo_a = np.broadcast_to(np.real(_loops(lo, env, shape)), shape).astype(int)
+        hi_a = np.broadcast_to(np.floor(np.real(_loops(hi, env, shape)) + 1e-9), shape).astype(int)
+        prod = isinstance(e, sp.Product)
+        acc = np.full(shape, 1 if prod else 0, dtype=complex)
+        if hi_a.size and hi_a.max() >= lo_a.min():
+            for k in range(int(lo_a.min()), int(hi_a.max()) + 1):
+                inside = (lo_a <= k) & (k <= hi_a)
+                with np.errstate(all="ignore"):
+                    val = np.broadcast_to(_loops(body, env | {v: k}, shape), shape)
+                    acc = np.where(inside, acc * val if prod else acc + val, acc)
+        return acc
+    bigs = e.atoms(sp.Product, sp.Sum)
+    top = [b for b in bigs if not any(o != b and o.has(b) for o in bigs)]  # outermost only
+    dummies = {sp.Dummy(f"b{i}"): b for i, b in enumerate(top)}
+    rest = e.xreplace({b: d for d, b in dummies.items()})
+    syms = tuple(sorted(rest.free_symbols, key=str))
+    args = [_loops(dummies[s], env, shape) if s in dummies else env[s] for s in syms]
+    with np.errstate(all="ignore"):
+        return np.asarray(_lambda(rest, syms)(*args), dtype=complex)
+
+
+def evaluate_loops(expr, points, vals: dict) -> np.ndarray:
+    """Exact nesting (a bound may use an outer index), vectorised over the points; no mathlab."""
+    pts = np.atleast_1d(np.asarray(points, dtype=complex))
+    env = {Z: pts, X: pts.real, Y: pts.imag} | {sp.Symbol(k): v for k, v in vals.items()}
+    expr = expr.xreplace({s: GRID[s.name] for s in expr.free_symbols if s.name in GRID})
+    return np.broadcast_to(_loops(expr, env, pts.shape), pts.shape).copy()
 
 
 def _evaluate_symbolic(expr, points, vals) -> np.ndarray:

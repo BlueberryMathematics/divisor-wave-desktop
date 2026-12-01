@@ -4,10 +4,12 @@ A machine that isn't the writer can't change lab.sql, so it queues a batch in th
 (imports/<machine>/<id>.json, one writer per file) and the writer ingests it on its next poll,
 recording imports/done/<id>.json. On the writer itself, ingest runs straight away.
 
-Batch: {"id", "machine", "created", "kind": "formulas" | "oeis", "origin", "ref", "items": [...]}
+Batch: {"id", "machine", "created", "kind": "formulas" | "oeis" | "dedupe", "origin", "ref", "items": [...]}
   formulas item: {"latex", "name"?, "notes"?, "tags"?}
   oeis item:     {"anum", "name"?, "data"?, "formula"?, "keywords"?, "author"?, "mine"?, "latex"?}
                  (with "latex", the entry is also added as a formula of origin oeis, ref = anum)
+  dedupe item:   {"formula_id", "duplicate_of", "decision": "merge" | "separate", "how"?, "factor"?,
+                 "exponent"?} (see dedupe.py; the whole batch is applied at once)
 """
 
 import sqlite3
@@ -15,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import origins
+from . import dedupe, origins
 from .config import LabConfig
 from .repo import LabRepo
 from .store import lab_call
@@ -124,7 +126,9 @@ def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
     for b in pending(repo):
         batch = repo.read_json(f"imports/{b['machine']}/{b['id']}.json") or {}
         results = []
-        for item in batch.get("items", []):
+        if batch.get("kind") == "dedupe":
+            results = dedupe.apply(db, batch.get("items", []), by=batch.get("machine", cfg.machine))
+        for item in batch.get("items", []) if batch.get("kind") != "dedupe" else []:
             if batch.get("kind") == "oeis":
                 fids = []
                 if item.get("latex"):
@@ -164,6 +168,16 @@ def ingest(cfg: LabConfig, repo: LabRepo, db: Path) -> int:
         )
         n += 1
     return n
+
+
+def queued_dedupe(repo: LabRepo) -> dict[int, dict]:
+    """formula_id → its decision in a dedupe batch the writer hasn't ingested yet (latest wins)."""
+    out = {}
+    for b in pending(repo):
+        if b["kind"] == "dedupe":
+            for it in (repo.read_json(f"imports/{b['machine']}/{b['id']}.json") or {}).get("items", []):
+                out[int(it["formula_id"])] = it | {"batch": b["id"]}
+    return out
 
 
 def done(repo: LabRepo, batch_id: str) -> dict | None:
