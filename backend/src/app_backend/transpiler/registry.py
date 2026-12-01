@@ -61,13 +61,37 @@ def emit(e: sp.Expr, lang: str) -> str:
         raise TranspileError(f"{lg.label}: can't print this: {type(exc).__name__}: {exc}") from exc
 
 
+def _num(v: complex) -> list[float] | None:
+    return [float(v.real), float(v.imag)] if v == v else None  # NaN -> None
+
+
 def transpile(src: str, from_lang: str, to_lang: str, check: bool = True) -> dict:
+    """The output, plus (when the target has a reader) the output read back and evaluated against the
+    source at the sample points: `checked`, the worst relative error, and each point's two values."""
     e = parse(src, from_lang)
     out = emit(e, to_lang)
-    result = {"output": out, "ir": str(e), "params": ir.params(e), "checked": None, "check": ""}
+    try:
+        tex = latex.emit(e)
+    except Exception:  # noqa: BLE001 - the preview is optional
+        tex = ""
+    result = {
+        "output": out,
+        "latex": tex,
+        "ir": str(e),
+        "params": ir.params(e),
+        "checked": None,
+        "check": "",
+        "samples": [],
+    }
     if check and LANGS[to_lang].parse is not None:
         try:
-            ok, why = ir.equivalent(e, LANGS[to_lang].parse(out))
+            back = LANGS[to_lang].parse(out)
+            ok, why = ir.equivalent(e, back)
+            va, vb = ir.evaluate(e), ir.evaluate(back)
+            result["samples"] = [
+                {"z": _num(p), "source": _num(a), "output": _num(b)}
+                for p, a, b in zip(ir.SAMPLES, va, vb, strict=True)
+            ]
         except Exception as exc:  # noqa: BLE001
             ok, why = False, f"output doesn't read back: {type(exc).__name__}: {exc}"
         result.update(checked=ok, check=why)

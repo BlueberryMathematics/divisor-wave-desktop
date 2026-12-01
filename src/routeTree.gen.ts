@@ -19,6 +19,7 @@ import { Route as NotesRouteImport } from './routes/notes'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TranspileRouteImport } from './routes/transpile'
 import { Route as UiRouteImport } from './routes/ui'
 import { Route as LabIndexRouteImport } from './routes/lab/index'
 import { Route as LabFormulasRouteImport } from './routes/lab/formulas'
@@ -77,6 +78,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TranspileRoute = TranspileRouteImport.update({
+  id: '/transpile',
+  path: '/transpile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UiRoute = UiRouteImport.update({
   id: '/ui',
   path: '/ui',
@@ -124,6 +130,7 @@ export interface FileRoutesByFullPath {
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
   '/lab/formulas': typeof LabFormulasRoute
   '/lab/oeis': typeof LabOeisRoute
@@ -143,6 +150,7 @@ export interface FileRoutesByTo {
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
   '/lab/formulas': typeof LabFormulasRoute
   '/lab/oeis': typeof LabOeisRoute
@@ -163,6 +171,7 @@ export interface FileRoutesById {
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
   '/lab/formulas': typeof LabFormulasRoute
   '/lab/oeis': typeof LabOeisRoute
@@ -184,6 +193,7 @@ export interface FileRouteTypes {
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
     | '/lab/formulas'
     | '/lab/oeis'
@@ -203,6 +213,7 @@ export interface FileRouteTypes {
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
     | '/lab/formulas'
     | '/lab/oeis'
@@ -222,6 +233,7 @@ export interface FileRouteTypes {
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
     | '/lab/formulas'
     | '/lab/oeis'
@@ -242,6 +254,7 @@ export interface RootRouteChildren {
   OverviewRoute: typeof OverviewRoute
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
+  TranspileRoute: typeof TranspileRoute
   UiRoute: typeof UiRoute
   LabFormulasRoute: typeof LabFormulasRoute
   LabOeisRoute: typeof LabOeisRoute
@@ -323,6 +336,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/transpile': {
+      id: '/transpile'
+      path: '/transpile'
+      fullPath: '/transpile'
+      preLoaderRoute: typeof TranspileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ui': {
       id: '/ui'
       path: '/ui'
@@ -386,6 +406,7 @@ const rootRouteChildren: RootRouteChildren = {
   OverviewRoute: OverviewRoute,
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
+  TranspileRoute: TranspileRoute,
   UiRoute: UiRoute,
   LabFormulasRoute: LabFormulasRoute,
   LabOeisRoute: LabOeisRoute,

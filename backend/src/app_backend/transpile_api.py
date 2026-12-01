@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from .transpiler import LANGS, TranspileError, transpile
+from .transpiler import LANGS, TranspileError, lean_check, transpile
 
 
 class TranspileRequest(BaseModel):
@@ -24,5 +24,16 @@ def transpile_router() -> APIRouter:
             return transpile(req.src, req.from_lang, req.to_lang, req.check)
         except TranspileError as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
+    class LeanCheck(BaseModel):
+        src: str = Field(min_length=1, max_length=20000)
+
+    @api.get("/lean")
+    def lean_status() -> dict:
+        return lean_check.available()
+
+    @api.post("/lean")
+    def lean_run(req: LeanCheck) -> dict:
+        return lean_check.check(req.src)
 
     return api
