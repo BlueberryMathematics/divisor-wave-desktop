@@ -58,6 +58,14 @@ Known results (do not re-propose them): prod sin(pi z/g(k)) with integer g(k) >=
 divides n (g = k^2: non-squarefree n; g = k!: even n; g = 2^k: multiples of 4); prod sin(pi z/k)/(z-k) vanishes
 exactly at composites; Viete cos(pi z/2^k) vanishes at every even integer. "finite" claims are cheap; prefer
 predictions about WHERE zeros or poles are.
+Parser rule: two products written next to each other are read as one nested inside the other. Wrap every
+product (and every factor that contains one) in \\left( ... \\right) when you multiply or divide them.
+Verified building blocks (checked on 2..60; reuse them):
+- composite test P(z) = \\prod_{k=2}^{\\lfloor x\\rfloor-1}\\sin\\left(\\frac{\\pi z}{k}\\right): zero exactly at composites;
+  the same with z+a in place of z is zero exactly when n+a is composite.
+- "all of these are prime": put the conditions in a denominator as a sum of squares, one square per case.
+- divisor-count windows: \\sin(\\pi z)^j / P is zero exactly when d(n) <= j+1; P / \\sin(\\pi z)^j when d(n) >= j+3.
+- "n+-1 is a power of 2": a product of \\sin(\\pi (z\\pm 1)/q) over odd q vanishes exactly when n+-1 has an odd divisor > 1.
 Be precise and honest. A prediction must be something the lab can check numerically."""
 
 VIETE = r"\left|\prod_{k=2}^{\lfloor x\rfloor}\cos\left(\frac{\pi z}{2^{k}}\right)\right|^{-m}"
