@@ -3,10 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Page } from "@/components/app-shell";
 import { Search } from "@/components/icons";
 import { DerivePanel } from "@/components/identities/derive-panel";
+import { DuplicatesPanel } from "@/components/identities/duplicates-panel";
+import { FamilyTree } from "@/components/identities/family-tree";
 import { Tex } from "@/components/tex";
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -24,11 +27,22 @@ import {
 } from "@/lib/identities";
 
 const ALL = "__all";
+const SORTS: Record<string, string> = {
+  paper: "Paper order",
+  family: "By family",
+  status: "By status",
+  origin: "By origin",
+  name: "By name",
+};
 
-type View = "catalogue" | "derive";
+type View = "catalogue" | "families" | "duplicates" | "derive";
+const VIEWS: View[] = ["catalogue", "families", "duplicates", "derive"];
 
 interface IdentitiesSearch {
   view?: View;
+  family?: string;
+  sort?: string;
+  dups?: "hide";
   status?: string;
   origin?: string;
   tag?: string;
@@ -37,7 +51,10 @@ interface IdentitiesSearch {
 export const Route = createFileRoute("/identities/")({
   component: IdentitiesPage,
   validateSearch: (s: Record<string, unknown>): IdentitiesSearch => ({
-    ...(s.view === "derive" ? { view: "derive" as const } : {}),
+    ...(VIEWS.includes(s.view as View) && s.view !== "catalogue" ? { view: s.view as View } : {}),
+    ...(typeof s.family === "string" && s.family ? { family: s.family } : {}),
+    ...(typeof s.sort === "string" && s.sort ? { sort: s.sort } : {}),
+    ...(s.dups === "hide" ? { dups: "hide" as const } : {}),
     ...(typeof s.status === "string" && s.status ? { status: s.status } : {}),
     ...(typeof s.origin === "string" && s.origin ? { origin: s.origin } : {}),
     ...(typeof s.tag === "string" && s.tag ? { tag: s.tag } : {}),
@@ -67,7 +84,15 @@ function IdentitiesPage() {
     let live = true;
     setLoading(true);
     identities
-      .list({ q: query.trim() || undefined, status: search.status, origin: search.origin, tag: search.tag })
+      .list({
+        q: query.trim() || undefined,
+        status: search.status,
+        origin: search.origin,
+        tag: search.tag,
+        family: search.family,
+        sort: search.sort,
+        hideDuplicates: search.dups === "hide",
+      })
       .then((d) => {
         if (!live) return;
         setData(d);
@@ -78,7 +103,7 @@ function IdentitiesPage() {
     return () => {
       live = false;
     };
-  }, [ready, query, search.status, search.origin, search.tag, bump]);
+  }, [ready, query, search.status, search.origin, search.tag, search.family, search.sort, search.dups, bump]);
 
   const statusItems = useMemo(
     () => ({ [ALL]: "Any status", ...Object.fromEntries(STATUSES.map((s) => [s, s])) }),
@@ -87,6 +112,13 @@ function IdentitiesPage() {
   const originItems = useMemo(
     () => ({ [ALL]: "Any origin", ...Object.fromEntries(IDENTITY_ORIGINS.map((o) => [o, o])) }),
     [],
+  );
+  const familyItems = useMemo(
+    () => ({
+      [ALL]: "Any family",
+      ...Object.fromEntries((data?.families ?? []).map((f) => [f.family, `${f.label} (${f.n})`])),
+    }),
+    [data?.families],
   );
   const tagItems = useMemo(
     () => ({ [ALL]: "Any tag", ...Object.fromEntries((data?.tags ?? []).map((t) => [t, t])) }),
@@ -105,6 +137,8 @@ function IdentitiesPage() {
           onValueChange={(v) => set("view")(v === "catalogue" ? ALL : v)}
           options={[
             { value: "catalogue", label: "Catalogue" },
+            { value: "families", label: "Families" },
+            { value: "duplicates", label: "Duplicates" },
             { value: "derive", label: "Derive" },
           ]}
         />
@@ -112,6 +146,10 @@ function IdentitiesPage() {
     >
       {view === "derive" ? (
         <DerivePanel onKept={() => setBump((b) => b + 1)} />
+      ) : view === "duplicates" ? (
+        <DuplicatesPanel onChange={() => setBump((b) => b + 1)} />
+      ) : view === "families" ? (
+        <FamilyTree />
       ) : (
         <>
           {data && (
@@ -178,6 +216,33 @@ function IdentitiesPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Select items={familyItems} value={search.family ?? ALL} onValueChange={set("family")}>
+              <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Family" />
+              <SelectContent>
+                {Object.entries(familyItems).map(([v, l]) => (
+                  <SelectItem key={v} value={v}>
+                    {l}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              items={SORTS}
+              value={search.sort ?? "paper"}
+              onValueChange={(v) => set("sort")(v === "paper" ? ALL : v)}
+            >
+              <SelectTrigger size="sm" className="w-auto min-w-36" aria-label="Sort" />
+              <SelectContent>
+                {Object.entries(SORTS).map(([v, l]) => (
+                  <SelectItem key={v} value={v}>
+                    {l}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Checkbox checked={search.dups === "hide"} onCheckedChange={(c) => set("dups")(c ? "hide" : ALL)}>
+              Hide merged duplicates
+            </Checkbox>
             {loading && <Spinner size="sm" />}
           </div>
 
@@ -202,6 +267,8 @@ function IdentitiesPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{i.name}</span>
                         <Badge tone={statusTone(i.status)}>{i.status}</Badge>
+                        {i.duplicate_of && <Badge tone="neutral">duplicate of {i.duplicate_of}</Badge>}
+                        {i.queued && <Badge tone="neutral">queued</Badge>}
                         {i.status !== "definition" && i.max_error != null && (
                           <span className="text-xs text-ink-muted tabular-nums">
                             err {fmtError(i.max_error)}

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { useBackend } from "@/lib/backend";
 import {
   type Candidate,
   type DeriveResult,
@@ -38,12 +39,14 @@ export function DerivePanel({ onKept }: { onKept?: () => void }) {
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
   const [error, setError] = useState<string | null>(null);
 
+  const ready = useBackend((s) => s.status.state === "ready");
   useEffect(() => {
+    if (!ready) return;
     identities
       .list({})
       .then((d) => setAll(d.items.filter((i) => i.kind !== "definition" && i.status === "verified")));
     derivations.ops().then(setOps, (e) => setError(String(e)));
-  }, []);
+  }, [ready]);
 
   const shown = useMemo(() => {
     const ql = q.toLowerCase().trim();

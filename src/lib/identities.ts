@@ -42,6 +42,7 @@ export interface Identity {
 
 export interface IdentityList {
   items: Identity[];
+  families: Family[];
   tags: string[];
   counts: Record<IdentityStatus, number>;
   total: number;
@@ -84,6 +85,9 @@ export interface VerifyResult {
 }
 
 export interface IdentityFilter {
+  family?: string;
+  sort?: string;
+  hideDuplicates?: boolean;
   q?: string;
   tag?: string;
   origin?: string;
@@ -98,6 +102,9 @@ function qs(f: IdentityFilter): string {
   if (f.origin) p.set("origin", f.origin);
   if (f.status) p.set("status_", f.status);
   if (f.kind) p.set("kind", f.kind);
+  if (f.family) p.set("family", f.family);
+  if (f.sort) p.set("sort", f.sort);
+  if (f.hideDuplicates) p.set("duplicates", "false");
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -199,3 +206,57 @@ export function derivationRoots(d: Derivation | string): string[] {
   if (typeof d === "string") return [d];
   return [...new Set(d.parents.flatMap(derivationRoots))];
 }
+
+export interface Family {
+  family: string;
+  label: string;
+  n: number;
+}
+
+export interface DupBrief {
+  id: string;
+  name: string;
+  lhs: string;
+  rhs: string;
+  origin: IdentityOrigin;
+  status: IdentityStatus;
+  family: string;
+}
+
+export interface DupMember extends DupBrief {
+  how: "form" | "values" | "scaled" | "substitution" | "linked";
+  detail: string;
+  state: "pending" | "merged" | "queued";
+}
+
+export interface DupGroup {
+  canonical: DupBrief;
+  members: DupMember[];
+  pending: number;
+}
+
+export interface Duplicates {
+  groups: DupGroup[];
+  identities: number;
+  pending: number;
+  merged: number;
+  kept_separate: number;
+  writer: boolean;
+}
+
+export interface TreeNode extends Omit<DupBrief, "family"> {
+  family: string;
+  derivation: Derivation | null;
+  children: TreeNode[];
+}
+
+export const dedupe = {
+  groups: () => api<Duplicates>("/api/identities/duplicates"),
+  decide: (items: { id: string; duplicate_of: string; decision: "merge" | "separate"; how?: string }[]) =>
+    api<{ shared: boolean }>("/api/identities/duplicates", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+  tree: () =>
+    api<{ families: { family: string; label: string; roots: TreeNode[] }[] }>("/api/identities/tree"),
+};
