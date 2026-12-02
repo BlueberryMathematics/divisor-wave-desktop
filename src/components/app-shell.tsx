@@ -2,6 +2,7 @@ import { Link, Outlet } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { appConfig } from "@/app.config";
 import { AppIcon } from "@/components/app-icon";
+import { TitlebarWaves } from "@/components/titlebar-waves";
 import { cn } from "@/lib/utils";
 import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
@@ -88,6 +89,7 @@ export function AppShell() {
         data-tauri-drag-region
         className="absolute inset-x-0 top-0 z-sticky flex h-(--titlebar-h) justify-end"
       >
+        <TitlebarWaves />
         {hasInspector && (
           <IconButton
             size="sm"

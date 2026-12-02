@@ -221,3 +221,21 @@
 .dark .tex-color .katex .frac-line {
   border-color: #6ee7b7;
 }
+
+/* Title bar waves (components/titlebar-waves.tsx): each slides one period, then repeats seamlessly. */
+.titlebar-waves {
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+.titlebar-wave {
+  animation: titlebar-wave linear infinite;
+}
+@keyframes titlebar-wave {
+  to {
+    transform: translateX(var(--wave-period));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .titlebar-wave {
+    animation: none;
+  }
+}
