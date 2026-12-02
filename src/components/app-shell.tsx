@@ -95,7 +95,7 @@ export function AppShell() {
         {hasInspector && (
           <IconButton
             size="sm"
-            className="my-auto mr-2"
+            className="relative z-10 my-auto mr-2"
             label={inspectorOpen ? "Hide inspector" : "Show inspector"}
             shortcut={shortcutKeys("toggle-inspector")}
             icon={<PanelRight />}
