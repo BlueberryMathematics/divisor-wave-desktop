@@ -198,6 +198,7 @@ function PlotPage() {
 
   return (
     <Page
+      fill
       title={shown.title ?? "Plot"}
       description={`${params.mode.toUpperCase()} · ${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
@@ -256,6 +257,7 @@ function PlotPage() {
       {gpu && grid ? (
         <GpuPlot
           ref={gpuRef}
+          className="min-h-80 flex-1 shrink!"
           grid={grid}
           camera={savedCamera}
           onDrawn={fileRender}
@@ -269,7 +271,11 @@ function PlotPage() {
           }}
         />
       ) : !gpu && image ? (
-        <img src={image} alt={shown.title ?? "Plot"} className="w-full rounded-surface border bg-black" />
+        <img
+          src={image}
+          alt={shown.title ?? "Plot"}
+          className="min-h-80 w-full flex-1 shrink! rounded-surface border bg-black object-contain"
+        />
       ) : (
         <EmptyState
           icon={busy ? <Spinner /> : <ImageIcon />}

@@ -2,6 +2,7 @@ import { Link, Outlet } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { appConfig } from "@/app.config";
 import { AppIcon } from "@/components/app-icon";
+import { cn } from "@/lib/utils";
 import { AppearanceButton } from "@/components/appearance-picker";
 import { BackendBadge } from "@/components/backend-badge";
 import {
@@ -143,15 +144,20 @@ export function Page({
   title,
   description,
   actions,
+  fill,
   children,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  /** Fit the page to the window; children marked `shrink!` take the leftover height. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8">
+    <div
+      className={cn("mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8", fill && "h-full min-h-0 *:shrink-0")}
+    >
       <PageHeader title={title} description={description} actions={actions} />
       {children}
     </div>

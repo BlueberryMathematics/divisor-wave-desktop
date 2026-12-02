@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Colormap } from "@/lib/divisor";
 import type { Grid } from "@/lib/grid";
@@ -161,7 +162,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           renderer.setPixelRatio(window.devicePixelRatio);
           renderer.setClearColor(0x000000, 1);
           el.appendChild(renderer.domElement);
-          renderer.domElement.style.display = "block";
+          Object.assign(renderer.domElement.style, { display: "block", position: "absolute", inset: "0" });
           const scene = new T.Scene();
           const camera = new T.PerspectiveCamera(28, 1, 0.05, 500);
           camera.up.set(0, 0, 1);
@@ -169,7 +170,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           controls.enableDamping = true;
           const resize = () => {
             const w = el.clientWidth;
-            const h = Math.max(320, Math.round(w * 0.62));
+            const h = el.clientHeight || Math.round(w * 0.62);
             renderer.setSize(w, h);
             if ("aspect" in camera) {
               camera.aspect = w / h;
@@ -381,8 +382,8 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
     }, [camera, ready]);
 
     return (
-      <div className={className}>
-        <div ref={host} className="relative w-full overflow-hidden rounded-surface border bg-black" />
+      <div className={cn("flex flex-col", className)}>
+        <div ref={host} className="relative min-h-80 w-full flex-1 overflow-hidden rounded-surface border bg-black" />
         <div className="mt-1 flex justify-between text-ink-muted text-xs">
           <span>{error ? `GPU renderer failed: ${error}` : grid.title}</span>
           <span>
