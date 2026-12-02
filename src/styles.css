@@ -179,3 +179,45 @@
     opacity: 0;
   }
 }
+
+/* KaTeX syntax colouring (from the original app): add `tex-color` to a formula's container. */
+.tex-color .katex .mop,
+.tex-color .katex .mbin {
+  color: #059669;
+}
+.tex-color .katex .mrel {
+  color: #16a34a;
+}
+.tex-color .katex .mord.mathnormal {
+  color: #2563eb;
+}
+.tex-color .katex .mord.mn {
+  color: #1e293b;
+}
+.tex-color .katex .mopen,
+.tex-color .katex .mclose {
+  color: #7c3aed;
+}
+.tex-color .katex .frac-line {
+  border-color: #059669;
+}
+.dark .tex-color .katex .mop,
+.dark .tex-color .katex .mbin {
+  color: #6ee7b7;
+}
+.dark .tex-color .katex .mrel {
+  color: #86efac;
+}
+.dark .tex-color .katex .mord.mathnormal {
+  color: #93c5fd;
+}
+.dark .tex-color .katex .mord.mn {
+  color: #e2e8f0;
+}
+.dark .tex-color .katex .mopen,
+.dark .tex-color .katex .mclose {
+  color: #c4b5fd;
+}
+.dark .tex-color .katex .frac-line {
+  border-color: #6ee7b7;
+}

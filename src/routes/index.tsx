@@ -8,6 +8,7 @@ import { GpuPlot, type GpuPlotHandle } from "@/components/plot/gpu-plot";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
@@ -230,7 +231,10 @@ function PlotPage() {
       }
     >
       {(shown.latex || custom) && (
-        <div className="rounded-surface border bg-surface-raised px-4 py-2 text-ink">
+        <div className="tex-color relative rounded-surface border bg-surface-raised px-4 py-2 text-ink">
+          {shown.latex.trim() && (
+            <CopyButton text={shown.latex} label="Copy LaTeX" className="absolute top-2 right-2" />
+          )}
           {shown.latex.trim() ? (
             <Tex block>{shown.latex}</Tex>
           ) : (
