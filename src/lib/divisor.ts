@@ -41,6 +41,13 @@ export interface PlotParams {
   lighting: boolean;
   /** 3D floor in the region's own proportions instead of a square. */
   true_aspect?: boolean;
+  /** Lighting: brightness multiplier, direction (matplotlib azdeg), height in degrees, gloss 0..1. */
+  light_strength?: number;
+  light_azim?: number;
+  light_elev?: number;
+  shine?: number;
+  /** GPU only: level line and cross-sections under the mouse. */
+  hover_contours?: boolean;
   /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */
   renderer: "matplotlib" | "gpu";
   /** GPU renderer only: saved orbit camera, position xyz then target xyz. */

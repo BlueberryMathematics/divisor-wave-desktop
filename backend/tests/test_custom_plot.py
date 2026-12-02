@@ -233,3 +233,12 @@ def test_true_aspect_renders_a_long_floor():
     assert floor_ratio(30, 4) == 7.5 and floor_ratio(100, 1) == 8 and floor_ratio(4, 4) == 1
     req = PlotRequest(function="2", xmin=0, xmax=30, ymin=-2, ymax=2, resolution=0.2, mode="3d", true_aspect=True)
     assert render_png(req, "f")[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_lighting_controls_change_the_render():
+    from app_backend.divisor.render import PlotRequest, render_png
+
+    base = dict(function="2", xmin=2, xmax=10, ymin=-2, ymax=2, resolution=0.2, mode="3d", lighting=True)
+    dim = render_png(PlotRequest(**base, light_strength=0.5), "f")
+    bright = render_png(PlotRequest(**base, light_strength=3, light_azim=90, light_elev=70), "f")
+    assert dim[:8] == bright[:8] == b"\x89PNG\r\n\x1a\n" and dim != bright

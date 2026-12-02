@@ -86,6 +86,13 @@ class PlotRequest(BaseModel):
     height: float = Field(default=1.0, ge=0.25, le=6)
     # 3D floor in the region's own proportions (a long strip stays long) instead of a square.
     true_aspect: bool = False
+    # Lighting: brightness multiplier, direction (LightSource azdeg) and height in degrees. shine and
+    # hover_contours are GPU-only and accepted so one params object serves both renderers.
+    light_strength: float = Field(default=1.0, ge=0.1, le=5)
+    light_azim: float = Field(default=315.0, ge=0, le=360)
+    light_elev: float = Field(default=45.0, ge=0, le=90)
+    shine: float = Field(default=0.45, ge=0, le=1)
+    hover_contours: bool = False
     # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
     color_by: Literal["height", "gamma"] = "height"
     # Shade a 3D surface with a light source, so steep walls read as shapes.
@@ -295,8 +302,10 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
                     rgb = cmap((W - lo) / (hi - lo) if hi > lo else np.zeros_like(W))[..., :3]
                 # Γ-normalized heights span about 0..2, so they need more exaggeration than a log surface.
                 exag = 4.0 if norm_flag(req) == "Y" else 0.3
-                light = LightSource(azdeg=315, altdeg=40)
+                light = LightSource(azdeg=req.light_azim, altdeg=req.light_elev)
                 shaded = light.shade_rgb(rgb, W, blend_mode="soft", vert_exag=exag)
+                # Brightness: above 1 lifts the darks toward white, below 1 darkens, never clipping.
+                shaded = 1 - (1 - np.clip(shaded, 0, 1)) ** req.light_strength
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=shaded, shade=False, linewidth=0)
             else:
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)

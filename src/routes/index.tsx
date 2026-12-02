@@ -271,6 +271,11 @@ function PlotPage() {
             height: params.height,
             lighting: params.lighting,
             trueAspect: params.true_aspect,
+            lightStrength: params.light_strength,
+            lightAzim: params.light_azim,
+            lightElev: params.light_elev,
+            shine: params.shine,
+            hoverContours: params.hover_contours,
             elev: params.elev,
             azim: params.azim,
           }}
@@ -399,6 +404,53 @@ function PlotPage() {
               <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
                 Lighting
               </Switch>
+              {params.lighting && (
+                <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
+                  <SliderRow
+                    label="Brightness"
+                    value={params.light_strength ?? 1}
+                    min={0.2}
+                    max={4}
+                    step={0.1}
+                    onChange={(light_strength) => set({ light_strength })}
+                  />
+                  <SliderRow
+                    label="Direction"
+                    value={params.light_azim ?? 315}
+                    min={0}
+                    max={360}
+                    step={5}
+                    onChange={(light_azim) => set({ light_azim })}
+                  />
+                  <SliderRow
+                    label="Light height"
+                    value={params.light_elev ?? 45}
+                    min={5}
+                    max={90}
+                    step={5}
+                    onChange={(light_elev) => set({ light_elev })}
+                  />
+                  {gpu && (
+                    <SliderRow
+                      label="Shine"
+                      value={params.shine ?? 0.45}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      onChange={(shine) => set({ shine })}
+                    />
+                  )}
+                </div>
+              )}
+              {gpu && (
+                <Switch
+                  size="sm"
+                  checked={params.hover_contours ?? false}
+                  onCheckedChange={(hover_contours) => set({ hover_contours })}
+                >
+                  Hover contours
+                </Switch>
+              )}
               <Switch
                 size="sm"
                 checked={params.true_aspect ?? false}

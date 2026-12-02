@@ -1,5 +1,7 @@
-import { cn } from "@/lib/utils";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { toast } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
+import { PlotToolbar } from "./plot-toolbar";
 import type { Colormap } from "@/lib/divisor";
 import type { Grid } from "@/lib/grid";
 
@@ -13,6 +15,27 @@ export interface GpuView {
   elev: number;
   azim: number;
   trueAspect?: boolean;
+  /** Light brightness multiplier (1 = default). */
+  lightStrength?: number;
+  /** Light direction around the surface in degrees, matplotlib's LightSource azdeg. */
+  lightAzim?: number;
+  /** Light height above the floor in degrees. */
+  lightElev?: number;
+  /** 0 = matte, 1 = glossy. */
+  shine?: number;
+  /** Draw the level line and cross-sections under the mouse. */
+  hoverContours?: boolean;
+}
+
+type DragMode = "orbit" | "pan" | "zoom";
+
+/** Where the mouse is on the surface, for the readout. */
+interface Probe {
+  x: number;
+  y: number;
+  w: number;
+  left: number;
+  top: number;
 }
 
 export interface GpuPlotHandle {
@@ -94,6 +117,50 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
     drawnCb.current = onDrawn;
     const drawn = useRef<Grid | null>(null);
 
+    const takeSnapshot = async (scale = 2): Promise<Blob> => {
+      const s = state.current;
+      if (!s) throw new Error("Nothing rendered yet");
+      const { T, renderer, scene, camera } = s;
+      const size = renderer.getSize(new T.Vector2());
+      const w = Math.round(size.x * scale);
+      const h = Math.round(size.y * scale);
+      const rt = new T.RenderTarget(w, h, { samples: 4 });
+      rt.texture.colorSpace = T.SRGBColorSpace;
+      renderer.setRenderTarget(rt);
+      await renderer.renderAsync(scene, camera);
+      const px = (await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)) as Uint8Array;
+      renderer.setRenderTarget(null);
+      rt.dispose();
+      const titleH = Math.round(44 * scale);
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h + titleH;
+      const ctx = out.getContext("2d") as CanvasRenderingContext2D;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, out.width, out.height);
+      const img = ctx.createImageData(w, h);
+      const flip = !(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
+      for (let y = 0; y < h; y++) {
+        const src = (flip ? h - 1 - y : y) * w * 4;
+        img.data.set(px.subarray(src, src + w * 4), y * w * 4);
+      }
+      ctx.putImageData(img, 0, titleH);
+      ctx.fillStyle = "#e6e8ee";
+      let font = Math.round(18 * scale);
+      ctx.font = `${font}px system-ui, sans-serif`;
+      const fit = ctx.measureText(grid.title).width;
+      if (fit > w * 0.94) {
+        font = Math.max(8, Math.floor((font * w * 0.94) / fit));
+        ctx.font = `${font}px system-ui, sans-serif`;
+      }
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(grid.title, w / 2, titleH / 2);
+      return new Promise<Blob>((ok, bad) =>
+        out.toBlob((b) => (b ? ok(b) : bad(new Error("PNG encode failed"))), "image/png"),
+      );
+};
+
     useImperativeHandle(ref, () => ({
       camera: () => {
         const s = state.current;
@@ -102,49 +169,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         const p = s.camera.position;
         return [p.x, p.y, p.z, t.x, t.y, t.z].map((v) => Number(v.toFixed(4)));
       },
-      snapshot: async (scale = 2) => {
-        const s = state.current;
-        if (!s) throw new Error("Nothing rendered yet");
-        const { T, renderer, scene, camera } = s;
-        const size = renderer.getSize(new T.Vector2());
-        const w = Math.round(size.x * scale);
-        const h = Math.round(size.y * scale);
-        const rt = new T.RenderTarget(w, h, { samples: 4 });
-        rt.texture.colorSpace = T.SRGBColorSpace;
-        renderer.setRenderTarget(rt);
-        await renderer.renderAsync(scene, camera);
-        const px = (await renderer.readRenderTargetPixelsAsync(rt, 0, 0, w, h)) as Uint8Array;
-        renderer.setRenderTarget(null);
-        rt.dispose();
-        const titleH = Math.round(44 * scale);
-        const out = document.createElement("canvas");
-        out.width = w;
-        out.height = h + titleH;
-        const ctx = out.getContext("2d") as CanvasRenderingContext2D;
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, out.width, out.height);
-        const img = ctx.createImageData(w, h);
-        const flip = !(renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
-        for (let y = 0; y < h; y++) {
-          const src = (flip ? h - 1 - y : y) * w * 4;
-          img.data.set(px.subarray(src, src + w * 4), y * w * 4);
-        }
-        ctx.putImageData(img, 0, titleH);
-        ctx.fillStyle = "#e6e8ee";
-        let font = Math.round(18 * scale);
-        ctx.font = `${font}px system-ui, sans-serif`;
-        const fit = ctx.measureText(grid.title).width;
-        if (fit > w * 0.94) {
-          font = Math.max(8, Math.floor((font * w * 0.94) / fit));
-          ctx.font = `${font}px system-ui, sans-serif`;
-        }
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(grid.title, w / 2, titleH / 2);
-        return new Promise<Blob>((ok, bad) =>
-          out.toBlob((b) => (b ? ok(b) : bad(new Error("PNG encode failed"))), "image/png"),
-        );
-      },
+      snapshot: takeSnapshot,
     }));
 
     // Renderer, camera and controls live as long as the component.
@@ -213,6 +238,25 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
     const [ready, setReady] = useState(0);
     const lastMode = useRef<string>("");
     const lastFit = useRef(0);
+    const home = useRef<() => void>(() => {});
+    const [drag, setDrag] = useState<DragMode>("orbit");
+    const [spin, setSpin] = useState(false);
+    const [probe, setProbe] = useState<Probe | null>(null);
+    // What the hover handler needs from the last draw.
+    const surface = useRef<{
+      mesh: InstanceType<Three["Mesh"]>;
+      overlay: InstanceType<Three["Group"]>;
+      nx: number;
+      ny: number;
+      W: Float32Array | number[];
+      x0: number;
+      x1: number;
+      y0: number;
+      y1: number;
+      toX: (x: number) => number;
+      toY: (y: number) => number;
+      toZ: (z: number) => number;
+    } | null>(null);
 
     // Rebuild the scene when the grid or the view changes; keep the camera unless the mode changed.
     useEffect(() => {
@@ -290,17 +334,25 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         ? new T.MeshStandardMaterial({
             vertexColors: true,
             side: T.DoubleSide,
-            roughness: 0.55,
+            roughness: 1 - 0.85 * (view.shine ?? 0.45),
             metalness: 0,
           })
         : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
-      scene.add(new T.Mesh(geo, mat));
+      const mesh = new T.Mesh(geo, mat);
+      scene.add(mesh);
       if (lit) {
-        scene.add(new T.HemisphereLight(0xffffff, 0x404050, 1.4));
-        const sun = new T.DirectionalLight(0xffffff, 2.2);
-        sun.position.set(-4, -6, 8);
+        const bright = view.lightStrength ?? 1;
+        scene.add(new T.HemisphereLight(0xffffff, 0x404050, 1.4 * bright));
+        const sun = new T.DirectionalLight(0xffffff, 2.2 * bright);
+        // matplotlib's azdeg is clockwise from north (+y); elevation is up from the floor.
+        const az = ((90 - (view.lightAzim ?? 315)) * Math.PI) / 180;
+        const el = ((view.lightElev ?? 45) * Math.PI) / 180;
+        sun.position.set(10 * Math.cos(el) * Math.cos(az), 10 * Math.cos(el) * Math.sin(az), 10 * Math.sin(el));
         scene.add(sun);
       }
+      const overlay = new T.Group();
+      scene.add(overlay);
+      surface.current = { mesh, overlay, nx, ny, W, x0, x1, y0, y1, toX, toY, toZ };
 
       // Axes: the box, grid lines on the back panes, tick labels, titles.
       const ax0 = toX(x0);
@@ -367,8 +419,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         s.controls.update();
       }
       lastFit.current = d;
-      if (lastMode.current !== framing) {
-        lastMode.current = framing;
+      home.current = () => {
         const el = (view.elev * Math.PI) / 180;
         const az = (view.azim * Math.PI) / 180;
         const target = new T.Vector3(0, 0, zh / 2);
@@ -381,6 +432,10 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         ).target.copy(target);
         (s.controls as unknown as { enableRotate: boolean }).enableRotate = is3d;
         s.camera.lookAt(target);
+      };
+      if (lastMode.current !== framing) {
+        lastMode.current = framing;
+        home.current();
       }
       if (drawn.current !== grid) {
         drawn.current = grid;
@@ -388,6 +443,157 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         requestAnimationFrame(() => requestAnimationFrame(() => drawnCb.current?.(g)));
       }
     }, [grid, view, ready]);
+
+    // Toolbar: what a left-drag does, and auto-spin.
+    useEffect(() => {
+      const s = state.current;
+      if (!s || !ready) return;
+      const c = s.controls as unknown as {
+        mouseButtons: { LEFT: number; MIDDLE: number; RIGHT: number };
+        autoRotate: boolean;
+        autoRotateSpeed: number;
+      };
+      const M = s.T.MOUSE;
+      c.mouseButtons.LEFT = drag === "pan" ? M.PAN : drag === "zoom" ? M.DOLLY : M.ROTATE;
+      c.mouseButtons.RIGHT = drag === "pan" ? M.ROTATE : M.PAN;
+      c.autoRotate = spin;
+      c.autoRotateSpeed = 1.5;
+    }, [drag, spin, ready]);
+
+    // Hover contours: the level line at the value under the mouse, plus the Re and Im cross-sections.
+    useEffect(() => {
+      const s = state.current;
+      const el = host.current;
+      if (!s || !ready || !el || !view.hoverContours || view.mode !== "3d") {
+        surface.current?.overlay.clear();
+        setProbe(null);
+        return;
+      }
+      const { T } = s;
+      const ray = new T.Raycaster();
+      let frame = 0;
+      let last: PointerEvent | null = null;
+      const clear = () => {
+        const o = surface.current?.overlay;
+        o?.children.forEach((c) => {
+          const l = c as unknown as { geometry: { dispose: () => void }; material: { dispose: () => void } };
+          l.geometry.dispose();
+          l.material.dispose();
+        });
+        o?.clear();
+      };
+      const update = () => {
+        frame = 0;
+        const e = last;
+        const sf = surface.current;
+        if (!e || !sf) return;
+        const r = el.getBoundingClientRect();
+        const ndc = new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+        ray.setFromCamera(ndc, s.camera);
+        const hit = ray.intersectObject(sf.mesh, false)[0];
+        clear();
+        if (!hit) return setProbe(null);
+        const { nx, ny, W, x0, x1, y0, y1, toX, toY, toZ } = sf;
+        const gx = (i: number) => x0 + ((x1 - x0) * i) / Math.max(1, nx - 1);
+        const gy = (j: number) => y0 + ((y1 - y0) * j) / Math.max(1, ny - 1);
+        const face = hit.face as { a: number } | null | undefined;
+        const k = face ? face.a : 0;
+        const ci = k % nx;
+        const cj = Math.floor(k / nx);
+        const level = W[cj * nx + ci] ?? 0;
+        const lift = 0.004;
+        const pts: number[] = [];
+        // Marching squares: one segment per cell the level passes through.
+        for (let j = 0; j < ny - 1; j++)
+          for (let i = 0; i < nx - 1; i++) {
+            const v = [W[j * nx + i] ?? 0, W[j * nx + i + 1] ?? 0, W[(j + 1) * nx + i + 1] ?? 0, W[(j + 1) * nx + i] ?? 0];
+            const c = [
+              [gx(i), gy(j)],
+              [gx(i + 1), gy(j)],
+              [gx(i + 1), gy(j + 1)],
+              [gx(i), gy(j + 1)],
+            ] as const;
+            const cut: number[][] = [];
+            for (let e2 = 0; e2 < 4; e2++) {
+              const a = v[e2] as number;
+              const b = v[(e2 + 1) % 4] as number;
+              if ((a < level) !== (b < level) && a !== b) {
+                const t = (level - a) / (b - a);
+                const p = c[e2] as readonly [number, number];
+                const q = c[(e2 + 1) % 4] as readonly [number, number];
+                cut.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+              }
+            }
+            for (let m = 0; m + 1 < cut.length; m += 2) {
+              const p = cut[m] as number[];
+              const q = cut[m + 1] as number[];
+              pts.push(toX(p[0] as number), toY(p[1] as number), toZ(level) + lift);
+              pts.push(toX(q[0] as number), toY(q[1] as number), toZ(level) + lift);
+            }
+          }
+        const add = (arr: number[], color: number, opacity: number) => {
+          const g = new T.BufferGeometry();
+          g.setAttribute("position", new T.Float32BufferAttribute(arr, 3));
+          const l = new T.LineSegments(g, new T.LineBasicMaterial({ color, transparent: true, opacity, depthTest: false }));
+          l.renderOrder = 5;
+          sf.overlay.add(l);
+        };
+        if (pts.length) add(pts, 0xffffff, 0.9);
+        // Cross-sections through the point, along Re and along Im.
+        const across: number[] = [];
+        for (let i = 0; i < nx - 1; i++) {
+          across.push(toX(gx(i)), toY(gy(cj)), toZ(W[cj * nx + i] ?? 0) + lift);
+          across.push(toX(gx(i + 1)), toY(gy(cj)), toZ(W[cj * nx + i + 1] ?? 0) + lift);
+        }
+        for (let j = 0; j < ny - 1; j++) {
+          across.push(toX(gx(ci)), toY(gy(j)), toZ(W[j * nx + ci] ?? 0) + lift);
+          across.push(toX(gx(ci)), toY(gy(j + 1)), toZ(W[(j + 1) * nx + ci] ?? 0) + lift);
+        }
+        add(across, 0xffffff, 0.45);
+        setProbe({ x: gx(ci), y: gy(cj), w: level, left: e.clientX - r.left, top: e.clientY - r.top });
+      };
+      const move = (e: PointerEvent) => {
+        if (e.buttons) return; // dragging the camera
+        last = e;
+        if (!frame) frame = requestAnimationFrame(update);
+      };
+      const leave = () => {
+        last = null;
+        clear();
+        setProbe(null);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerleave", leave);
+      return () => {
+        cancelAnimationFrame(frame);
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerleave", leave);
+        clear();
+      };
+    }, [view.hoverContours, view.mode, ready, grid]);
+
+    const copyImage = async () => {
+      try {
+        const blob = await takeSnapshot(2);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        toast.success("Image copied");
+      } catch (e) {
+        toast.error("Couldn't copy the image", { description: String(e) });
+      }
+    };
+
+    const applyCamera = (cam: number[]) => {
+      const s = state.current;
+      if (!s || cam.length !== 6) return;
+      const [px, py, pz, tx, ty, tz] = cam as [number, number, number, number, number, number];
+      s.camera.position.set(px, py, pz);
+      (s.controls as unknown as { target: { set: (x: number, y: number, z: number) => void } }).target.set(
+        tx,
+        ty,
+        tz,
+      );
+      s.controls.update();
+    };
 
     useEffect(() => {
       const s = state.current;
@@ -404,7 +610,39 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
 
     return (
       <div className={cn("flex flex-col", className)}>
-        <div ref={host} className="relative min-h-80 w-full flex-1 overflow-hidden rounded-surface border bg-black" />
+        <div ref={host} className="relative min-h-80 w-full flex-1 overflow-hidden rounded-surface border bg-black">
+          <PlotToolbar
+            groups={[
+              [{ id: "camera", label: "Copy image", onClick: () => void copyImage() }],
+              [
+                { id: "zoom", label: "Drag to zoom", active: drag === "zoom", onClick: () => setDrag("zoom") },
+                { id: "pan", label: "Drag to pan", active: drag === "pan", onClick: () => setDrag("pan") },
+                { id: "orbit", label: "Drag to orbit", active: drag === "orbit", onClick: () => setDrag("orbit") },
+                ...(view.mode === "3d"
+                  ? [{ id: "spin" as const, label: "Spin", active: spin, onClick: () => setSpin((v) => !v) }]
+                  : []),
+              ],
+              [
+                { id: "home", label: "Reset view", onClick: () => home.current() },
+                ...(camera?.length === 6
+                  ? [{ id: "saved" as const, label: "Back to the saved view", onClick: () => applyCamera(camera) }]
+                  : []),
+              ],
+            ]}
+          />
+          {probe && (
+            <div
+              className="pointer-events-none absolute z-10 rounded-[4px] border border-white/25 bg-black/75 px-2 py-1 font-mono text-[11px] leading-snug text-white"
+              style={{ left: probe.left + 14, top: probe.top + 14 }}
+            >
+              <div>Re {probe.x.toFixed(2)}</div>
+              <div>Im {probe.y.toFixed(2)}</div>
+              <div>
+                {grid.log ? "log " : ""}value {Number(probe.w.toPrecision(4))}
+              </div>
+            </div>
+          )}
+        </div>
         <div className="mt-1 flex justify-between text-ink-muted text-xs">
           <span>{error ? `GPU renderer failed: ${error}` : grid.title}</span>
           <span>
