@@ -150,13 +150,13 @@ export function Page({
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
-  /** Fit the page to the window; children marked `shrink!` take the leftover height. */
+  /** Fill the whole content area; children marked `shrink!` take the leftover height. */
   fill?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
-      className={cn("mx-auto flex max-w-5xl flex-col gap-6 px-8 py-8", fill && "h-full min-h-0 *:shrink-0")}
+      className={cn("mx-auto flex flex-col gap-6 px-8 py-8", fill ? "h-full min-h-0 *:shrink-0" : "max-w-5xl")}
     >
       <PageHeader title={title} description={description} actions={actions} />
       {children}

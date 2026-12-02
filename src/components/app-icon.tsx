@@ -1,6 +1,6 @@
 import { inDesktop, invoke } from "@/lib/platform";
 
-/** The three-layer mark from public/icon.svg, recolored from the palette's hue numbers. */
+/** The wave mark from public/icon.svg (sin(πx/n) for n = 1..4), recolored from the palette's hue numbers. */
 interface IconColors {
   h: number;
   c: number;
@@ -44,10 +44,12 @@ export function appIconSvg(colors: IconColors, dark: boolean, inset = 0) {
   const rx = size * 0.225;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect x="${inset + 2}" y="${inset + 2}" width="${size - 4}" height="${size - 4}" rx="${rx}" fill="${l.bg}" stroke="${l.edge}" stroke-width="4"/>
-  <g transform="translate(256 256) scale(${size / 512}) translate(-256 -256)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="36">
-    <path d="M136 196 256 132l120 64-120 64z" stroke="${l.top}"/>
-    <path d="m136 256 120 64 120-64" stroke="${l.middle}"/>
-    <path d="m136 316 120 64 120-64" stroke="${l.bottom}"/>
+  <g transform="translate(256 256) scale(${size / 512}) translate(-256 -256)" fill="none" stroke-linecap="round" stroke-width="18">
+    <path d="M96 262H416" stroke="${l.edge}" stroke-width="6"/>
+    <path d="M96 262 Q136 106 176 262 T256 262 T336 262 T416 262" stroke="${l.bottom}" stroke-opacity="0.6"/>
+    <path d="M96 262 Q149.3 106 202.7 262 T309.3 262 T416 262" stroke="${l.bottom}"/>
+    <path d="M96 262 Q176 106 256 262 T416 262" stroke="${l.middle}"/>
+    <path d="M96 262 Q256 106 416 262" stroke="${l.top}"/>
   </g>
 </svg>`;
 }
@@ -72,10 +74,12 @@ export function AppIcon({ className }: { className?: string }) {
         strokeWidth="8"
         style={{ fill: "var(--icon-bg)", stroke: "var(--icon-edge)" }}
       />
-      <g fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="36">
-        <path d="M136 196 256 132l120 64-120 64z" style={{ stroke: "var(--icon-top)" }} />
-        <path d="m136 256 120 64 120-64" style={{ stroke: "var(--icon-middle)" }} />
-        <path d="m136 316 120 64 120-64" style={{ stroke: "var(--icon-bottom)" }} />
+      <g fill="none" strokeLinecap="round" strokeWidth="22">
+        <path d="M96 262H416" strokeWidth="8" style={{ stroke: "var(--icon-edge)" }} />
+        <path d="M96 262 Q136 106 176 262 T256 262 T336 262 T416 262" strokeOpacity="0.6" style={{ stroke: "var(--icon-bottom)" }} />
+        <path d="M96 262 Q149.3 106 202.7 262 T309.3 262 T416 262" style={{ stroke: "var(--icon-bottom)" }} />
+        <path d="M96 262 Q176 106 256 262 T416 262" style={{ stroke: "var(--icon-middle)" }} />
+        <path d="M96 262 Q256 106 416 262" style={{ stroke: "var(--icon-top)" }} />
       </g>
     </svg>
   );
