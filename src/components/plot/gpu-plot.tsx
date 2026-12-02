@@ -212,6 +212,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
 
     const [ready, setReady] = useState(0);
     const lastMode = useRef<string>("");
+    const lastFit = useRef(0);
 
     // Rebuild the scene when the grid or the view changes; keep the camera unless the mode changed.
     useEffect(() => {
@@ -351,18 +352,26 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       put("Imaginary Axis", [ax1 + 1.6 * k, 0, 0], 38);
       if (is3d) put("Value", [ax1 + 0.55 * k, ay1 + 0.2 * k, zh + 0.35 * k], 38);
 
-      // Camera: matplotlib's elev/azim on first show or after a mode switch.
-      const framing = `${view.mode}:${view.trueAspect ? ratio.toFixed(2) : 1}`;
+      // Camera: matplotlib's elev/azim on first show, a mode switch or the proportions toggle. A new
+      // grid otherwise keeps the user's angle and zoom; a longer or shorter floor only rescales the distance.
+      const cam = s.camera as unknown as { fov: number; aspect: number };
+      const hfov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+      // A long floor: back off until its full width fits the view's horizontal field of view.
+      const fit = view.trueAspect && is3d ? (BOX * ratio * 0.72) / Math.tan(hfov / 2) : 0;
+      const d = is3d ? Math.max(15, fit) : 13;
+      const framing = `${view.mode}:${view.trueAspect ? 1 : 0}`;
+      const orbit = s.controls as unknown as { target: InstanceType<Three["Vector3"]> };
+      if (lastMode.current === framing && lastFit.current > 0 && d !== lastFit.current) {
+        const off = s.camera.position.clone().sub(orbit.target).multiplyScalar(d / lastFit.current);
+        s.camera.position.copy(orbit.target.clone().add(off));
+        s.controls.update();
+      }
+      lastFit.current = d;
       if (lastMode.current !== framing) {
         lastMode.current = framing;
         const el = (view.elev * Math.PI) / 180;
         const az = (view.azim * Math.PI) / 180;
         const target = new T.Vector3(0, 0, zh / 2);
-        // A long floor: back off until its full width fits the view's horizontal field of view.
-        const cam = s.camera as unknown as { fov: number; aspect: number };
-        const hfov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
-        const fit = view.trueAspect && is3d ? (BOX * ratio * 0.72) / Math.tan(hfov / 2) : 0;
-        const d = is3d ? Math.max(15, fit) : 13;
         const dir = is3d
           ? new T.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el))
           : new T.Vector3(0, -0.0001, 1);
