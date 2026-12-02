@@ -239,3 +239,9 @@
     animation: none;
   }
 }
+.titlebar-fade {
+  background: linear-gradient(to bottom, var(--surface), transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to bottom, black 45%, transparent);
+}

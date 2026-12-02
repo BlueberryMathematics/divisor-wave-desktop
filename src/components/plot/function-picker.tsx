@@ -120,7 +120,7 @@ function PickList({
       id={id}
       role="listbox"
       aria-label={label}
-      className="max-h-72 overflow-y-auto rounded-field border bg-surface p-0.5"
+      className="max-h-72 overflow-y-auto rounded-area border bg-surface p-0.5"
       onScroll={(e) => {
         const el = e.currentTarget;
         if (onEnd && el.scrollTop + el.clientHeight > el.scrollHeight - 80) onEnd();
@@ -353,7 +353,7 @@ function LabList() {
         {rows.length.toLocaleString()} loaded{more ? ", scroll for more" : ""}
       </span>
       {preview && (
-        <div className="overflow-hidden rounded-field border bg-surface-raised px-2 py-1 text-ink">
+        <div className="overflow-hidden rounded-area border bg-surface-raised px-2 py-1 text-ink">
           <div className="flex justify-between gap-2 text-xs text-ink-muted">
             <span className="truncate">
               #{preview.id} {preview.family}
