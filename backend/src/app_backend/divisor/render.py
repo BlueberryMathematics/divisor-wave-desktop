@@ -301,21 +301,23 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
 
 
 def clip_spikes(W: np.ndarray) -> tuple[np.ndarray, float | None]:
-    """Caps poles so a few near-infinite points don't flatten the whole surface.
+    """Caps poles to the typical range, so the height axis and colormap look the same whatever the
+    grid step. A step that lands a sample on a pole otherwise stretches both and flattens the rest.
 
-    Returns the grid and the cap (None when nothing was clipped). Non-finite points become the cap.
+    The typical range is the 0.5th to 99.5th percentile; values more than half that span outside it
+    are capped. Returns the grid and the upper cap (None when nothing was capped). Non-finite points
+    become the upper cap.
     """
     W = np.asarray(W, dtype=float)
     finite = np.isfinite(W)
     if not finite.any():
         return np.zeros_like(W), None
-    mag = np.abs(W[finite])
-    cap = float(np.percentile(mag, 99.5)) * 2
-    peak = float(mag.max())
-    if finite.all() and (cap <= 0 or peak <= cap * 5):
+    lo, hi = (float(v) for v in np.percentile(W[finite], [0.5, 99.5]))
+    pad = 0.5 * (hi - lo) or 0.5 * abs(hi) or 1.0
+    floor, cap = lo - pad, hi + pad
+    if finite.all() and W[finite].min() >= floor and W[finite].max() <= cap:
         return W, None
-    cap = cap if cap > 0 else peak
-    return np.clip(np.where(finite, W, cap), -cap, cap), cap
+    return np.clip(np.where(finite, W, cap), floor, cap), cap
 
 
 class Coefficients(BaseModel):

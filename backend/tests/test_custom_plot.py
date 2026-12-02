@@ -214,3 +214,14 @@ def test_older_saved_plots_load_with_view_defaults(tmp_path):
     side.write_text(json.dumps(data))
     loaded = next(p for p in PlotStore(tmp_path).all() if p.id == plot.id)
     assert (loaded.params.scale, loaded.params.height, loaded.params.lighting) == ("auto", 1.0, False)
+
+
+def test_a_step_that_lands_on_poles_keeps_the_same_range():
+    """0.05 puts a row on Im = 0, right on the poles; 0.06 doesn't. Both should scale alike."""
+    from app_backend.divisor.render import PlotRequest, surface
+
+    tops = []
+    for step in (0.06, 0.05):
+        req = PlotRequest(function="2", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=step, mode="3d")
+        tops.append(float(surface(req, "f")[2].max()))
+    assert tops[1] < tops[0] * 1.15
