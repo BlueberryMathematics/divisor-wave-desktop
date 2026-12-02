@@ -1,7 +1,7 @@
 import type { CustomPalette, Theme } from "@/stores/settings";
 import { findFontPack } from "./fonts";
 import { findPalette, paletteVars } from "./palettes";
-import type { StyleId } from "./styles";
+import { DEFAULT_GLASS, type GlassSettings, glassVars, type StyleId } from "./styles";
 
 export interface Appearance {
   theme: Theme;
@@ -9,6 +9,7 @@ export interface Appearance {
   style: StyleId;
   customPalette: CustomPalette;
   fontPack?: string;
+  glass?: GlassSettings;
 }
 
 const prefersDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -20,9 +21,8 @@ export function applyAppearance(a: Appearance, root: HTMLElement = document.docu
   root.style.colorScheme = dark ? "dark" : "light";
   root.dataset.style = a.style;
   root.dataset.palette = a.palette;
-  for (const [name, value] of Object.entries(paletteVars(findPalette(a.palette, a.customPalette)))) {
-    root.style.setProperty(name, value);
-  }
+  const vars = { ...paletteVars(findPalette(a.palette, a.customPalette)), ...glassVars(a.glass ?? DEFAULT_GLASS) };
+  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
   // "Style default" removes them, falling back to the style's --font-ui and --font-code.
   const font = findFontPack(a.fontPack ?? "style");
   for (const [name, value] of [

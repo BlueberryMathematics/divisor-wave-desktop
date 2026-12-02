@@ -128,8 +128,11 @@
   --r-modal: 1.75rem;
 
   /* One material for every glass surface: tune these and everything follows. */
+  /* Set from Settings (theme/apply.ts); these are the defaults. */
   --glass-blur: 30px;
   --glass-saturate: 1.9;
+  --glass-opacity: 1;
+  --glass-edge-k: 1;
   --material-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-bright));
   --backdrop: oklch(0 0 0 / 0.22);
   --backdrop-filter: blur(6px);
@@ -148,11 +151,11 @@
   --glass-bright: 1.04;
   /* Refraction at the edge: a bright top lip, a faint lower lip, a hairline rim and an inner glow. */
   --glass-edge:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.75), inset 0 -1px 0 0 oklch(1 0 0 / 0.3), inset 0 0 0 1px oklch(1 0 0 / 0.35),
-    inset 0 0 18px 0 oklch(1 0 0 / 0.18);
-  --surface: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / 0.5);
-  --surface-raised: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / 0.6);
-  --surface-sunken: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / 0.42);
+    inset 0 1px 0 0 oklch(1 0 0 / calc(0.75 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.3 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.35 * var(--glass-edge-k))),
+    inset 0 0 18px 0 oklch(1 0 0 / calc(0.18 * var(--glass-edge-k)));
+  --surface: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-raised: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / min(1, calc(0.6 * var(--glass-opacity))));
+  --surface-sunken: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
   --line: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h) / 0.14);
   --ink-muted: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h));
 
@@ -174,11 +177,11 @@
   --rim: oklch(1 0 0 / 0.16);
   --glass-bright: 0.95;
   --glass-edge:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.16), inset 0 -1px 0 0 oklch(1 0 0 / 0.05), inset 0 0 0 1px oklch(1 0 0 / 0.07),
-    inset 0 0 20px 0 oklch(1 0 0 / 0.04);
-  --surface: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / 0.42);
-  --surface-raised: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / 0.5);
-  --surface-sunken: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / 0.38);
+    inset 0 1px 0 0 oklch(1 0 0 / calc(0.16 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.05 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.07 * var(--glass-edge-k))),
+    inset 0 0 20px 0 oklch(1 0 0 / calc(0.04 * var(--glass-edge-k)));
+  --surface: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
+  --surface-raised: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-sunken: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.38 * var(--glass-opacity))));
   --line: oklch(1 0 0 / 0.1);
 
   --sh-control: inset 0 1px 0 0 oklch(1 0 0 / 0.1), 0 1px 3px 0 oklch(0 0 0 / 0.3);

@@ -180,46 +180,34 @@
   }
 }
 
-/* KaTeX syntax colouring (from the original app): add `tex-color` to a formula's container. */
-.tex-color .katex .mop,
-.tex-color .katex .mbin {
-  color: #059669;
+/* KaTeX syntax colouring, from the palette: operators in the accent hue, variables in the second
+   hue, brackets halfway between, numbers in the text color. Add `tex-color` to a formula's container. */
+.tex-color {
+  --tex-op: oklch(0.5 var(--p-c) var(--p-h));
+  --tex-var: oklch(0.5 var(--p-c) var(--p-h2));
+  --tex-num: var(--ink);
 }
+.dark .tex-color {
+  --tex-op: oklch(0.82 var(--p-c) var(--p-h));
+  --tex-var: oklch(0.82 var(--p-c) var(--p-h2));
+}
+.tex-color .katex .mop,
+.tex-color .katex .mbin,
 .tex-color .katex .mrel {
-  color: #16a34a;
+  color: var(--tex-op);
 }
 .tex-color .katex .mord.mathnormal {
-  color: #2563eb;
+  color: var(--tex-var);
 }
 .tex-color .katex .mord.mn {
-  color: #1e293b;
+  color: var(--tex-num);
 }
 .tex-color .katex .mopen,
 .tex-color .katex .mclose {
-  color: #7c3aed;
+  color: color-mix(in oklch, var(--tex-op), var(--tex-var));
 }
 .tex-color .katex .frac-line {
-  border-color: #059669;
-}
-.dark .tex-color .katex .mop,
-.dark .tex-color .katex .mbin {
-  color: #6ee7b7;
-}
-.dark .tex-color .katex .mrel {
-  color: #86efac;
-}
-.dark .tex-color .katex .mord.mathnormal {
-  color: #93c5fd;
-}
-.dark .tex-color .katex .mord.mn {
-  color: #e2e8f0;
-}
-.dark .tex-color .katex .mopen,
-.dark .tex-color .katex .mclose {
-  color: #c4b5fd;
-}
-.dark .tex-color .katex .frac-line {
-  border-color: #6ee7b7;
+  border-color: var(--tex-op);
 }
 
 /* Title bar waves (components/titlebar-waves.tsx): each slides one period, then repeats seamlessly. */

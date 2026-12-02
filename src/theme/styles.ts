@@ -34,3 +34,22 @@ export const STYLES: StyleDef[] = [
 
 export type StyleId = StyleDef["id"];
 export const DEFAULT_STYLE: StyleId = "classic";
+
+/** The Glass style's material, adjustable in Settings. Percentages except blur (px). */
+export interface GlassSettings {
+  blur: number;
+  saturation: number;
+  opacity: number;
+  refraction: number;
+}
+
+export const DEFAULT_GLASS: GlassSettings = { blur: 30, saturation: 190, opacity: 100, refraction: 100 };
+
+export function glassVars(g: GlassSettings): Record<string, string> {
+  return {
+    "--glass-blur": `${g.blur}px`,
+    "--glass-saturate": String(g.saturation / 100),
+    "--glass-opacity": String(g.opacity / 100),
+    "--glass-edge-k": String(g.refraction / 100),
+  };
+}
