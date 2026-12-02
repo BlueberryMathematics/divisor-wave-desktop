@@ -12,6 +12,7 @@ export interface GpuView {
   lighting: boolean;
   elev: number;
   azim: number;
+  trueAspect?: boolean;
 }
 
 export interface GpuPlotHandle {
@@ -234,9 +235,12 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       const [z0, z1] = grid.z;
       const is3d = view.mode === "3d";
       const span = Math.max(x1 - x0, y1 - y0);
-      const sx = is3d ? BOX / (x1 - x0) : BOX / span;
+      // True proportions: the floor keeps the region's width:depth (capped at 8:1), depth stays BOX.
+      const ratio = Math.min(8, Math.max(1 / 8, (x1 - x0) / (y1 - y0 || 1)));
+      const sx = is3d ? (BOX * (view.trueAspect ? ratio : 1)) / (x1 - x0) : BOX / span;
       const sy = is3d ? BOX / (y1 - y0) : BOX / span;
-      const zh = is3d ? view.height : 0;
+      // Same lift as the backend's: a long floor would otherwise flatten the surface.
+      const zh = is3d ? view.height * (view.trueAspect ? Math.max(1, ratio / 2.5) : 1) : 0;
       const zs = z1 > z0 ? zh / (z1 - z0) : 0;
       const toX = (x: number) => (x - (x0 + x1) / 2) * sx;
       const toY = (y: number) => (y - (y0 + y1) / 2) * sy;
@@ -332,25 +336,33 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: pane }),
         ),
       );
+      // A long floor puts the camera farther back, so labels and their gaps grow with it.
+      const k = is3d && view.trueAspect ? Math.max(1, ratio / 2) : 1;
       const put = (text: string, p: [number, number, number], px?: number) => {
         const s = label(T, text, px);
+        s.scale.multiplyScalar(k);
         s.position.set(...p);
         scene.add(s);
       };
-      for (const x of xt) put(fmt(x, false), [toX(x), ay0 - 0.32, 0]);
-      for (const y of yt) put(fmt(y, false), [ax1 + 0.42, toY(y), 0]);
-      for (const z of zt) put(fmt(z, grid.log), [ax1 + 0.35, ay1 + 0.1, toZ(z)]);
-      put("Real Axis", [0, ay0 - 0.85, 0], 38);
-      put("Imaginary Axis", [ax1 + 1.6, 0, 0], 38);
-      if (is3d) put("Value", [ax1 + 0.55, ay1 + 0.2, zh + 0.35], 38);
+      for (const x of xt) put(fmt(x, false), [toX(x), ay0 - 0.32 * k, 0]);
+      for (const y of yt) put(fmt(y, false), [ax1 + 0.42 * k, toY(y), 0]);
+      for (const z of zt) put(fmt(z, grid.log), [ax1 + 0.35 * k, ay1 + 0.1 * k, toZ(z)]);
+      put("Real Axis", [0, ay0 - 0.85 * k, 0], 38);
+      put("Imaginary Axis", [ax1 + 1.6 * k, 0, 0], 38);
+      if (is3d) put("Value", [ax1 + 0.55 * k, ay1 + 0.2 * k, zh + 0.35 * k], 38);
 
       // Camera: matplotlib's elev/azim on first show or after a mode switch.
-      if (lastMode.current !== view.mode) {
-        lastMode.current = view.mode;
+      const framing = `${view.mode}:${view.trueAspect ? ratio.toFixed(2) : 1}`;
+      if (lastMode.current !== framing) {
+        lastMode.current = framing;
         const el = (view.elev * Math.PI) / 180;
         const az = (view.azim * Math.PI) / 180;
         const target = new T.Vector3(0, 0, zh / 2);
-        const d = is3d ? 15 : 13;
+        // A long floor: back off until its full width fits the view's horizontal field of view.
+        const cam = s.camera as unknown as { fov: number; aspect: number };
+        const hfov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+        const fit = view.trueAspect && is3d ? (BOX * ratio * 0.72) / Math.tan(hfov / 2) : 0;
+        const d = is3d ? Math.max(15, fit) : 13;
         const dir = is3d
           ? new T.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el))
           : new T.Vector3(0, -0.0001, 1);

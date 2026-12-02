@@ -7,7 +7,7 @@ from typing import Literal, get_args
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import LightSource
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
 
@@ -84,6 +84,8 @@ class PlotRequest(BaseModel):
     power_stretch: float = Field(default=1.0, gt=0, le=1)
     # 3D box height relative to its 5 x 5 floor.
     height: float = Field(default=1.0, ge=0.25, le=6)
+    # 3D floor in the region's own proportions (a long strip stays long) instead of a square.
+    true_aspect: bool = False
     # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
     color_by: Literal["height", "gamma"] = "height"
     # Shade a 3D surface with a light source, so steep walls read as shapes.
@@ -253,6 +255,11 @@ def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
     return _pack(head, np.ascontiguousarray(grids, dtype="<f4").tobytes())
 
 
+def floor_ratio(xspan: float, yspan: float) -> float:
+    """Width over depth of a true-proportion 3D floor, capped so an extreme strip stays drawable."""
+    return float(np.clip(xspan / yspan, 1 / 8, 8)) if yspan > 0 else 1.0
+
+
 def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
     X, Y, W, G, title = surface(req, name, formula)
     cmap = plt.get_cmap(req.colormap)
@@ -270,10 +277,16 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             if req.scale == "log":
                 bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
         else:
-            fig = plt.figure(figsize=(19, 11))
+            r = floor_ratio(req.xmax - req.xmin, req.ymax - req.ymin) if req.true_aspect else 1.0
+            # A long floor shrinks the box to fit its long side; grow the height with it so it still reads.
+            lift = max(1.0, r / 2.5)
+            fig = plt.figure(figsize=(min(32.0, 7 + 6 * r), max(7.0, 11 - 0.6 * r)) if r > 1 else (19, 11))
             ax = fig.add_subplot(111, projection="3d")
             ax.view_init(elev=req.elev, azim=req.azim)
-            ax.set_box_aspect((5, 5, req.height))
+            ax.set_box_aspect((5 * r, 5, req.height * lift), zoom=1.3 if r > 1.5 else 1)
+            if r > 2:
+                ax.yaxis.set_major_locator(MaxNLocator(3))
+                ax.zaxis.set_major_locator(MaxNLocator(4))
             if G is not None or req.lighting:
                 if G is not None:
                     rgb = cmap(np.clip(np.nan_to_num(G) / 2.0, 0, 1))[..., :3]
@@ -290,7 +303,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax.set_zlabel("Value", labelpad=12)
             if req.scale == "log":
                 ax.zaxis.set_major_formatter(_LOG_TICKS)
-        ax.set_xlabel("Real Axis")
+        ax.set_xlabel("Real Axis", labelpad=14 if req.mode == "3d" else 4)
         ax.set_ylabel("Imaginary Axis")
         ax.set_title(title)
 

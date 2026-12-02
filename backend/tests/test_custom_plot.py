@@ -225,3 +225,11 @@ def test_a_step_that_lands_on_poles_keeps_the_same_range():
         req = PlotRequest(function="2", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=step, mode="3d")
         tops.append(float(surface(req, "f")[2].max()))
     assert tops[1] < tops[0] * 1.15
+
+
+def test_true_aspect_renders_a_long_floor():
+    from app_backend.divisor.render import PlotRequest, floor_ratio, render_png
+
+    assert floor_ratio(30, 4) == 7.5 and floor_ratio(100, 1) == 8 and floor_ratio(4, 4) == 1
+    req = PlotRequest(function="2", xmin=0, xmax=30, ymin=-2, ymax=2, resolution=0.2, mode="3d", true_aspect=True)
+    assert render_png(req, "f")[:8] == b"\x89PNG\r\n\x1a\n"

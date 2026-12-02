@@ -270,6 +270,7 @@ function PlotPage() {
             colormap: params.colormap,
             height: params.height,
             lighting: params.lighting,
+            trueAspect: params.true_aspect,
             elev: params.elev,
             azim: params.azim,
           }}
@@ -397,6 +398,13 @@ function PlotPage() {
               />
               <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
                 Lighting
+              </Switch>
+              <Switch
+                size="sm"
+                checked={params.true_aspect ?? false}
+                onCheckedChange={(true_aspect) => set({ true_aspect })}
+              >
+                True proportions
               </Switch>
               {scaleChoice(params) !== "gamma" && (
                 <Switch

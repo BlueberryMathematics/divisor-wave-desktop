@@ -39,6 +39,8 @@ export interface PlotParams {
   color_by: "height" | "gamma";
   /** Shade a 3D surface with a light source. */
   lighting: boolean;
+  /** 3D floor in the region's own proportions instead of a square. */
+  true_aspect?: boolean;
   /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */
   renderer: "matplotlib" | "gpu";
   /** GPU renderer only: saved orbit camera, position xyz then target xyz. */
