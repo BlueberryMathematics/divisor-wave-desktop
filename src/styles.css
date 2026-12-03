@@ -183,13 +183,13 @@
 /* KaTeX syntax colouring, from the palette: operators in the accent hue, variables in the second
    hue, brackets halfway between, numbers in the text color. Add `tex-color` to a formula's container. */
 .tex-color {
-  --tex-op: oklch(0.5 var(--p-c) var(--p-h));
-  --tex-var: oklch(0.5 var(--p-c) var(--p-h2));
+  --tex-op: oklch(0.4 var(--p-c) var(--p-h));
+  --tex-var: oklch(0.42 calc(var(--p-c) * 1.1) var(--p-h2));
   --tex-num: var(--ink);
 }
 .dark .tex-color {
-  --tex-op: oklch(0.82 var(--p-c) var(--p-h));
-  --tex-var: oklch(0.82 var(--p-c) var(--p-h2));
+  --tex-op: oklch(0.9 calc(var(--p-c) * 0.9) var(--p-h));
+  --tex-var: oklch(0.88 var(--p-c) var(--p-h2));
 }
 .tex-color .katex .mop,
 .tex-color .katex .mbin,

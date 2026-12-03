@@ -270,6 +270,22 @@ function CustomPaletteEditor({ compact }: { compact: boolean }) {
   );
 }
 
+/** How much the palette colors the whole app, in every style. */
+function TintControl() {
+  const tint = useSettings((s) => s.tint);
+  const setTint = useSettings((s) => s.setTint);
+  return (
+    <CustomSlider
+      label="Color strength"
+      value={tint}
+      max={60}
+      format={(v) => `${v}%`}
+      track="linear-gradient(to right, var(--surface-0), var(--accent))"
+      onChange={setTint}
+    />
+  );
+}
+
 /** The Glass material's knobs; shown only while Glass is the style. */
 function GlassControls({ compact }: { compact: boolean }) {
   const style = useSettings((s) => s.style);
@@ -481,7 +497,8 @@ export function AppearancePanel({ compact = false }: { compact?: boolean }) {
         <StylePicker compact={compact} />
         <GlassControls compact={compact} />
       </TabsPanel>
-      <TabsPanel value="colors">
+      <TabsPanel value="colors" className="flex flex-col gap-4">
+        <TintControl />
         <PalettePicker compact={compact} />
       </TabsPanel>
       <TabsPanel value="icons">

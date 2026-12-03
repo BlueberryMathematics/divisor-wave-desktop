@@ -35,15 +35,15 @@
   --p-on-light: 0.99;
   --p-on-dark: 0.16;
 
-  --surface: oklch(0.972 calc(var(--p-nc) * 0.7 + 0.016 * var(--p-k)) var(--p-h));
-  --surface-raised: oklch(0.993 calc(var(--p-nc) * 0.25 + 0.006 * var(--p-k)) var(--p-h));
-  --surface-sunken: oklch(0.945 calc(var(--p-nc) + 0.022 * var(--p-k)) var(--p-h));
-  --ink: oklch(0.22 calc(var(--p-nc) * 2.2 + 0.01 * var(--p-k)) var(--p-h));
-  --ink-muted: oklch(0.5 calc(var(--p-nc) * 2 + 0.02 * var(--p-k)) var(--p-h));
+  --surface-0: oklch(0.972 calc(var(--p-nc) * 0.7 + 0.016 * var(--p-k)) var(--p-h));
+  --surface-raised-0: oklch(0.993 calc(var(--p-nc) * 0.25 + 0.006 * var(--p-k)) var(--p-h));
+  --surface-sunken-0: oklch(0.945 calc(var(--p-nc) + 0.022 * var(--p-k)) var(--p-h));
+  --ink-0: oklch(0.22 calc(var(--p-nc) * 2.2 + 0.01 * var(--p-k)) var(--p-h));
+  --ink-muted-0: oklch(0.42 calc(var(--p-nc) * 2 + 0.02 * var(--p-k)) var(--p-h));
   --line: oklch(0.89 calc(var(--p-nc) * 1.2 + 0.025 * var(--p-k)) var(--p-h));
   --app-bg:
-    radial-gradient(70% 60% at 0% 0%, oklch(0.93 calc(0.05 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
-    radial-gradient(60% 55% at 100% 100%, oklch(0.94 calc(0.045 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
+    radial-gradient(70% 60% at 0% 0%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.93 calc(0.05 * var(--p-k)) var(--p-h))) 0%, transparent 70%),
+    radial-gradient(60% 55% at 100% 100%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.94 calc(0.045 * var(--p-k)) var(--p-h2))) 0%, transparent 70%),
     var(--surface);
   --accent: oklch(var(--p-l-light) var(--p-c) var(--p-h));
   --accent-ink: oklch(var(--p-on-light) calc(0.01 * var(--p-k)) var(--p-h));
@@ -53,15 +53,15 @@
 }
 
 .dark {
-  --surface: oklch(0.175 calc(var(--p-nc) * 1.4 + 0.022 * var(--p-k)) var(--p-h));
-  --surface-raised: oklch(0.215 calc(var(--p-nc) * 1.6 + 0.026 * var(--p-k)) var(--p-h));
-  --surface-sunken: oklch(0.15 calc(var(--p-nc) * 1.2 + 0.02 * var(--p-k)) var(--p-h));
-  --ink: oklch(0.96 calc(var(--p-nc) * 0.6) var(--p-h));
-  --ink-muted: oklch(0.7 calc(var(--p-nc) * 1.8 + 0.02 * var(--p-k)) var(--p-h));
+  --surface-0: oklch(0.175 calc(var(--p-nc) * 1.4 + 0.022 * var(--p-k)) var(--p-h));
+  --surface-raised-0: oklch(0.215 calc(var(--p-nc) * 1.6 + 0.026 * var(--p-k)) var(--p-h));
+  --surface-sunken-0: oklch(0.15 calc(var(--p-nc) * 1.2 + 0.02 * var(--p-k)) var(--p-h));
+  --ink-0: oklch(0.96 calc(var(--p-nc) * 0.6) var(--p-h));
+  --ink-muted-0: oklch(0.8 calc(var(--p-nc) * 1.8 + 0.02 * var(--p-k)) var(--p-h));
   --line: oklch(0.3 calc(var(--p-nc) * 1.6 + 0.03 * var(--p-k)) var(--p-h));
   --app-bg:
-    radial-gradient(70% 60% at 0% 0%, oklch(0.24 calc(0.06 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
-    radial-gradient(60% 55% at 100% 100%, oklch(0.22 calc(0.05 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
+    radial-gradient(70% 60% at 0% 0%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.24 calc(0.06 * var(--p-k)) var(--p-h))) 0%, transparent 70%),
+    radial-gradient(60% 55% at 100% 100%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.22 calc(0.05 * var(--p-k)) var(--p-h2))) 0%, transparent 70%),
     var(--surface);
   --accent: oklch(var(--p-l-dark) calc(var(--p-c) * 0.85) var(--p-h));
   --accent-ink: oklch(var(--p-on-dark) calc(0.02 * var(--p-k)) var(--p-h));
@@ -153,11 +153,11 @@
   --glass-edge:
     inset 0 1px 0 0 oklch(1 0 0 / calc(0.75 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.3 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.35 * var(--glass-edge-k))),
     inset 0 0 18px 0 oklch(1 0 0 / calc(0.18 * var(--glass-edge-k)));
-  --surface: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
-  --surface-raised: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / min(1, calc(0.6 * var(--glass-opacity))));
-  --surface-sunken: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
+  --surface-0: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-raised-0: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / min(1, calc(0.6 * var(--glass-opacity))));
+  --surface-sunken-0: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
   --line: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h) / 0.14);
-  --ink-muted: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h));
+  --ink-muted-0: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h));
 
   --sh-control: inset 0 1px 0 0 oklch(1 0 0 / 0.6), 0 1px 3px 0 oklch(0 0 0 / 0.08);
   --sh-surface: 0 10px 30px -14px oklch(0.3 calc(0.05 * var(--p-k)) var(--p-h) / 0.35);
@@ -170,7 +170,7 @@
       oklch(0.86 calc(0.12 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
       transparent 70%
     ),
-    oklch(0.94 calc(0.035 * var(--p-k)) var(--p-h));
+    color-mix(in oklch, var(--accent) var(--tint), oklch(0.94 calc(0.035 * var(--p-k)) var(--p-h)));
 }
 
 [data-style="glass"].dark {
@@ -179,9 +179,9 @@
   --glass-edge:
     inset 0 1px 0 0 oklch(1 0 0 / calc(0.16 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.05 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.07 * var(--glass-edge-k))),
     inset 0 0 20px 0 oklch(1 0 0 / calc(0.04 * var(--glass-edge-k)));
-  --surface: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
-  --surface-raised: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
-  --surface-sunken: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.38 * var(--glass-opacity))));
+  --surface-0: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
+  --surface-raised-0: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-sunken-0: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.38 * var(--glass-opacity))));
   --line: oklch(1 0 0 / 0.1);
 
   --sh-control: inset 0 1px 0 0 oklch(1 0 0 / 0.1), 0 1px 3px 0 oklch(0 0 0 / 0.3);
@@ -195,7 +195,7 @@
       oklch(0.32 calc(0.12 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
       transparent 70%
     ),
-    oklch(0.15 calc(0.03 * var(--p-k)) var(--p-h));
+    color-mix(in oklch, var(--accent) var(--tint), oklch(0.15 calc(0.03 * var(--p-k)) var(--p-h)));
 }
 
 /* ---------- Style: Minimal ---------- */
@@ -222,19 +222,42 @@
 
 /* Flat surfaces, with the accent quietly tinting wells and hairlines so it isn't just grey. */
 [data-style="minimal"]:not(.dark) {
-  --surface: oklch(0.993 calc(var(--p-nc) * 0.5) var(--p-h));
-  --surface-raised: var(--surface);
-  --surface-sunken: color-mix(in oklch, var(--accent) 6%, oklch(0.98 0.003 var(--p-h)));
+  --surface-0: oklch(0.993 calc(var(--p-nc) * 0.5) var(--p-h));
+  --surface-raised-0: var(--surface-0);
+  --surface-sunken-0: color-mix(in oklch, var(--accent) 6%, oklch(0.98 0.003 var(--p-h)));
   --line: color-mix(in oklch, var(--accent) 16%, oklch(0.93 0.004 var(--p-h)));
   --sh-popover: 0 6px 24px -10px oklch(0.3 calc(0.04 * var(--p-k)) var(--p-h) / 0.22);
 }
 
 [data-style="minimal"].dark {
-  --surface: oklch(0.165 calc(var(--p-nc) * 1.2) var(--p-h));
-  --surface-raised: var(--surface);
-  --surface-sunken: color-mix(in oklch, var(--accent) 9%, oklch(0.19 0.006 var(--p-h)));
+  --surface-0: oklch(0.165 calc(var(--p-nc) * 1.2) var(--p-h));
+  --surface-raised-0: var(--surface-0);
+  --surface-sunken-0: color-mix(in oklch, var(--accent) 9%, oklch(0.19 0.006 var(--p-h)));
   --line: color-mix(in oklch, var(--accent) 22%, oklch(0.27 0.006 var(--p-h)));
   --sh-popover: 0 8px 28px -10px oklch(0 0 0 / 0.6);
+}
+
+/* ---------- Palette tint ----------
+   The palette carries the look; light and dark only shift lightness. Surfaces and text mix in
+   the accent by --tint (Settings > Colors > Color strength, set by apply.ts). Glass mixes half as
+   much so its panels stay see-through. */
+:root {
+  --tint: 35%;
+  --tint-raised: 28%;
+  --tint-sunken: 40%;
+  --tint-ink: 14%;
+  --tint-muted: 30%;
+  --tint-glass: 17%;
+  --surface: color-mix(in oklch, var(--accent) var(--tint), var(--surface-0));
+  --surface-raised: color-mix(in oklch, var(--accent) var(--tint-raised), var(--surface-raised-0));
+  --surface-sunken: color-mix(in oklch, var(--accent) var(--tint-sunken), var(--surface-sunken-0));
+  --ink: color-mix(in oklch, var(--accent) var(--tint-ink), var(--ink-0));
+  --ink-muted: color-mix(in oklch, var(--accent) var(--tint-muted), var(--ink-muted-0));
+}
+[data-style="glass"] {
+  --surface: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-0));
+  --surface-raised: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-raised-0));
+  --surface-sunken: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-sunken-0));
 }
 
 /* ---------- Tailwind names for all of the above ---------- */

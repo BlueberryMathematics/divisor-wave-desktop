@@ -24,11 +24,12 @@ export function ThemeSync() {
   const customPalette = useSettings((s) => s.customPalette);
   const fontPack = useSettings((s) => s.fontPack);
   const glass = useSettings((s) => s.glass);
+  const tint = useSettings((s) => s.tint);
 
   useEffect(() => {
     // The Dock icon follows the mode too, so a system light/dark switch repaints it.
     const apply = () => {
-      applyAppearance({ theme, palette, style, customPalette, fontPack, glass });
+      applyAppearance({ theme, palette, style, customPalette, fontPack, glass, tint });
       syncAppIcon();
       syncThemeColor();
     };
@@ -37,7 +38,7 @@ export function ThemeSync() {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [theme, palette, style, customPalette, fontPack, glass]);
+  }, [theme, palette, style, customPalette, fontPack, glass, tint]);
 
   return null;
 }
