@@ -251,7 +251,8 @@ def test_pole_detail_packs_points_onto_the_pole_line():
     base = dict(function="2", mode="3d", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=0.05)
     X0, Y0, *_ = surface(PlotRequest(**base), "t")
     X1, Y1, *_ = surface(PlotRequest(**base, adaptive=True), "t")
-    assert X1.shape == X0.shape
+    # Same budget, plus a few lines through each pole and its ring peak.
+    assert X0.shape[0] <= X1.shape[0] <= 1.2 * X0.shape[0] and X0.shape[1] <= X1.shape[1] <= 1.2 * X0.shape[1]
     assert (X1[0, 0], X1[0, -1]) == pytest.approx((X0[0, 0], X0[0, -1]))
     near = lambda Y: int((abs(Y[:, 0]) < 0.3).sum())  # noqa: E731
     assert near(Y1) >= 3 * near(Y0)
