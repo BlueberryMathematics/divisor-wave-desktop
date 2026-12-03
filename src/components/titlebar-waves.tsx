@@ -20,7 +20,7 @@ export function TitlebarWaves() {
   return (
     <svg
       aria-hidden
-      className="titlebar-waves pointer-events-none absolute inset-y-0 right-12 left-24 h-full w-[calc(100%-9rem)] overflow-hidden"
+      className="titlebar-waves pointer-events-none absolute inset-y-0 right-12 left-24 h-full w-[calc(100%-9rem)] overflow-hidden [[data-titlebar=custom]_&]:left-3 [[data-titlebar=custom]_&]:w-[calc(100%-13.5rem)]"
     >
       <g fill="none" strokeWidth="1.75" strokeLinecap="round" strokeOpacity="0.55">
         {WAVES.map((w) => (

@@ -18,8 +18,8 @@
 @custom-variant glass (&:where([data-style="glass"] *));
 @custom-variant minimal (&:where([data-style="minimal"] *));
 
-/* Window chrome: macOS traffic lights over the page, or our own title bar buttons. */
-@custom-variant mac-chrome (&:where([data-titlebar="overlay"] *));
+/* Window chrome: a title band over the page, holding the macOS traffic lights or our own buttons. */
+@custom-variant band (&:where([data-titlebar] *));
 
 /* ---------- Palette -> colors ---------- */
 

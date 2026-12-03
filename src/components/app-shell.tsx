@@ -90,7 +90,7 @@ export function AppShell() {
         className="absolute inset-x-0 top-0 z-sticky flex h-(--titlebar-h) justify-end"
       >
         {/* Content scrolling up blurs and fades into the waves. */}
-        <div className="titlebar-fade pointer-events-none absolute hidden mac-chrome:block inset-x-0 top-0 h-[calc(var(--titlebar-h)+1.5rem)]" />
+        <div className="titlebar-fade pointer-events-none absolute hidden band:block inset-x-0 top-0 h-[calc(var(--titlebar-h)+1.5rem)]" />
         <TitlebarWaves />
         {hasInspector && (
           <IconButton
