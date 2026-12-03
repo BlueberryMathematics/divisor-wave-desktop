@@ -114,6 +114,9 @@ export interface Plot {
   params: PlotParams;
   /** A GPU plot stored with its grid: opens as a rotatable 3D view. */
   interactive?: boolean;
+  favorite?: boolean;
+  /** Gallery collections this plot is filed under. */
+  collections?: string[];
 }
 
 export interface UserFunction {

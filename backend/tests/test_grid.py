@@ -143,3 +143,30 @@ def test_shrink_grid_caps_large_grids():
         d2.reshape(h2["ny"], h2["nx"])[0], data.reshape(head["ny"], head["nx"])[0, ::2]
     )
     assert shrink_grid(blob) == blob
+
+
+def test_favorites_and_collections(client):
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    params = json.dumps({"function": "2", **SMALL})
+
+    def snap():
+        r = client.post("/api/plots/snapshot", headers=AUTH, data={"params": params}, files={"file": ("a.png", png)})
+        return r.json()["id"]
+
+    a, b = snap(), snap()
+    r = client.patch(f"/api/plots/{a}", headers=AUTH, json={"favorite": True, "collections": [" Demo ", "Demo", "Poles"]})
+    assert r.status_code == 200 and r.json()["favorite"] is True and r.json()["collections"] == ["Demo", "Poles"]
+    client.patch(f"/api/plots/{b}", headers=AUTH, json={"collections": ["Demo"]})
+    client.post("/api/collections", headers=AUTH, json={"name": "Empty"})
+    counts = {c["name"]: c["count"] for c in client.get("/api/collections", headers=AUTH).json()}
+    assert counts == {"Demo": 2, "Poles": 1, "Empty": 0}
+
+    client.put("/api/collections/Demo", headers=AUTH, json={"name": "Show"})
+    plots = {p["id"]: p for p in client.get("/api/plots", headers=AUTH).json()}
+    assert plots[a]["collections"] == ["Show", "Poles"] and plots[b]["collections"] == ["Show"]
+    assert plots[b]["favorite"] is False
+
+    client.delete("/api/collections/Show", headers=AUTH)
+    plots = {p["id"]: p for p in client.get("/api/plots", headers=AUTH).json()}
+    assert plots[a]["collections"] == ["Poles"] and len(plots) == 2
+    assert client.patch("/api/plots/nope", headers=AUTH, json={"favorite": True}).status_code == 404

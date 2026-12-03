@@ -19,6 +19,20 @@ class Plot(BaseModel):
     params: PlotRequest
     # A GPU plot with its grid saved, so the gallery can reopen it as a rotatable 3D view.
     interactive: bool = False
+    favorite: bool = False
+    collections: list[str] = Field(default_factory=list)
+
+
+class PlotMeta(BaseModel):
+    """What the gallery can change on a saved plot."""
+
+    favorite: bool | None = None
+    collections: list[str] | None = None
+
+
+class Collection(BaseModel):
+    name: str
+    count: int
 
 
 class PlotStore:
@@ -26,6 +40,7 @@ class PlotStore:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._lock = threading.Lock()
         root.mkdir(parents=True, exist_ok=True)
 
     def add(self, png: bytes, title: str, params: PlotRequest, grid: bytes | None = None) -> Plot:
@@ -67,6 +82,73 @@ class PlotStore:
         (self.root / f"{plot.id}.json").write_text(plot.model_dump_json())
         return plot
 
+    def update_meta(self, plot_id: str, meta: PlotMeta) -> Plot | None:
+        with self._lock:
+            plot = self.get(plot_id)
+            if plot is None:
+                return None
+            patch = meta.model_dump(exclude_none=True)
+            if "collections" in patch:
+                patch["collections"] = _clean_names(patch["collections"])
+                self._register(patch["collections"])
+            plot = plot.model_copy(update=patch)
+            (self.root / f"{plot.id}.json").write_text(plot.model_dump_json())
+            return plot
+
+    # Collections: names live on the plots, plus an index file (not .json, which all() reads as plots)
+    # so an empty collection isn't lost.
+
+    @property
+    def _collections_path(self) -> Path:
+        return self.root / "collections.index"
+
+    def _registered(self) -> list[str]:
+        try:
+            return list(json.loads(self._collections_path.read_text()).get("collections", []))
+        except (OSError, ValueError):
+            return []
+
+    def _register(self, names: list[str]) -> None:
+        known = self._registered()
+        added = [n for n in names if n not in known]
+        if added:
+            self._collections_path.write_text(json.dumps({"collections": known + added}, ensure_ascii=False))
+
+    def collections(self) -> list[Collection]:
+        counts: dict[str, int] = {n: 0 for n in self._registered()}
+        for plot in self.all():
+            for name in plot.collections:
+                counts[name] = counts.get(name, 0) + 1
+        return [Collection(name=n, count=c) for n, c in counts.items()]
+
+    def add_collection(self, name: str) -> list[Collection]:
+        with self._lock:
+            self._register(_clean_names([name]))
+        return self.collections()
+
+    def rename_collection(self, old: str, new: str) -> list[Collection]:
+        (new,) = _clean_names([new]) or (old,)
+        with self._lock:
+            known = self._registered()
+            known = [new if n == old else n for n in known]
+            self._collections_path.write_text(json.dumps({"collections": list(dict.fromkeys(known))}, ensure_ascii=False))
+            for plot in self.all():
+                if old in plot.collections:
+                    names = list(dict.fromkeys(new if n == old else n for n in plot.collections))
+                    (self.root / f"{plot.id}.json").write_text(plot.model_copy(update={"collections": names}).model_dump_json())
+        return self.collections()
+
+    def delete_collection(self, name: str) -> list[Collection]:
+        """Removes the collection; its plots stay in the gallery."""
+        with self._lock:
+            known = [n for n in self._registered() if n != name]
+            self._collections_path.write_text(json.dumps({"collections": known}, ensure_ascii=False))
+            for plot in self.all():
+                if name in plot.collections:
+                    names = [n for n in plot.collections if n != name]
+                    (self.root / f"{plot.id}.json").write_text(plot.model_copy(update={"collections": names}).model_dump_json())
+        return self.collections()
+
     def all(self) -> list[Plot]:
         plots = []
         for meta in self.root.glob("*.json"):
@@ -90,6 +172,10 @@ class PlotStore:
                 path.unlink()
                 found = True
         return found
+
+
+def _clean_names(names: list[str]) -> list[str]:
+    return list(dict.fromkeys(n.strip()[:60] for n in names if n.strip()))
 
 
 class Coeffs(BaseModel):

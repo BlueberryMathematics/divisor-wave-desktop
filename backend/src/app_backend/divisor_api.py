@@ -20,7 +20,7 @@ from .divisor.render import (
 )
 from .divisor.render_proc import Renderer, RenderStopped
 from .lab.config import load as load_lab_config
-from .library import Plot, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
+from .library import Collection, Plot, PlotMeta, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
 from .settings import Settings
 
 
@@ -260,6 +260,33 @@ def divisor_router(settings: Settings) -> APIRouter:
         if path is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
         return FileResponse(path, media_type="image/png")
+
+    @api.patch("/plots/{plot_id}")
+    def update_plot(plot_id: str, meta: PlotMeta) -> Plot:
+        """Favorite a plot or set which collections it's in."""
+        plot = plots.update_meta(plot_id, meta)
+        if plot is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
+        return plot
+
+    class CollectionName(BaseModel):
+        name: str = Field(min_length=1, max_length=60)
+
+    @api.get("/collections")
+    def list_collections() -> list[Collection]:
+        return plots.collections()
+
+    @api.post("/collections")
+    def add_collection(body: CollectionName) -> list[Collection]:
+        return plots.add_collection(body.name)
+
+    @api.put("/collections/{name}")
+    def rename_collection(name: str, body: CollectionName) -> list[Collection]:
+        return plots.rename_collection(name, body.name)
+
+    @api.delete("/collections/{name}")
+    def delete_collection(name: str) -> list[Collection]:
+        return plots.delete_collection(name)
 
     @api.delete("/plots/{plot_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_plot(plot_id: str) -> None:
