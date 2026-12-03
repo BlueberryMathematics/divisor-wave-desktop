@@ -244,7 +244,102 @@ def adaptive_axes(req: PlotRequest, formula: dict | None, xs: np.ndarray, ys: np
 
     rx = bend(W, 1).max(axis=0)
     ry = bend(W, 0).max(axis=1)
-    return _respace(cx, rx, len(xs)), _respace(cy, ry, len(ys))
+    xs2, ys2 = _respace(cx, rx, len(xs)), _respace(cy, ry, len(ys))
+    # Lines through every pole and through the exact peak of the ring around it, so a spike reaches
+    # its true height instead of whatever the nearest sample happened to catch.
+    px, py, rims = pole_lines(req, formula, cx, cy)
+    if len(px):
+        xs2 = np.unique(np.clip(np.concatenate([xs2, px, *rims[0]]), xs[0], xs[-1]))
+        ys2 = np.unique(np.clip(np.concatenate([ys2, py, *rims[1]]), ys[0], ys[-1]))
+    return xs2, ys2
+
+
+MAX_POLES = 80
+
+
+def _eval(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, flag: str) -> np.ndarray:
+    """The surface at arbitrary points, before the whole-grid shaping (column normalize, stretch)."""
+    plain = req.model_copy(update={"col_normalize": False, "power_stretch": 1.0})
+    X, Y = np.broadcast_arrays(np.asarray(X, dtype=float), np.asarray(Y, dtype=float))
+    shape = X.shape
+    X2, Y2 = (X.reshape(1, -1), Y.reshape(1, -1)) if X.ndim != 2 else (X, Y)
+    with np.errstate(all="ignore"):
+        return np.asarray(_grid(plain, formula, X2, Y2, flag), dtype=float).reshape(shape)
+
+
+def pole_lines(req: PlotRequest, formula: dict | None, cx: np.ndarray, cy: np.ndarray):
+    """Poles of the surface (where the raw magnitude blows up) found on the coarse grid and refined,
+    plus, per pole, the offsets along +-x and +-y where the plotted value peaks on its way in.
+
+    Approaching a pole |f| runs continuously up to infinity, so a normalized surface W/Γ(W) passes its
+    maximum on a thin ring around it: the spike's true top. Raw surfaces have no ring; there the line
+    just off the pole carries it to the cap. Returns (px, py, ((x lines), (y lines)))."""
+    hx, hy = float(np.median(np.diff(cx))), float(np.median(np.diff(cy)))
+    CX, CY = np.meshgrid(cx, cy)
+    # Raw magnitude without the 0 that non-finite values become: a pole is where it is largest.
+    raw = _eval(req, formula, CX, CY, "N")
+    L = np.where(np.isfinite(raw) & (raw > 0), np.log(np.where(raw > 0, raw, 1)), -np.inf)
+    L = np.where(raw == 0, np.inf, L)  # 0 here means the power overflowed at the pole itself
+    finite = L[np.isfinite(L)]
+    if finite.size < 16:
+        return np.array([]), np.array([]), ((), ())
+    # Small m makes these poles rise only logarithmically, so the bar is a percentile, not a z-score.
+    thresh = float(np.percentile(finite, 97))
+    P = np.pad(L, 1, constant_values=-np.inf)
+    peak = (L >= thresh) & np.all(
+        [L >= P[1 + di : P.shape[0] - 1 + di, 1 + dj : P.shape[1] - 1 + dj] for di in (-1, 0, 1) for dj in (-1, 0, 1)],
+        axis=0,
+    )
+    j, i = np.nonzero(peak)
+    if not len(i):
+        return np.array([]), np.array([]), ((), ())
+    order = np.argsort(-np.nan_to_num(L[j, i], posinf=1e300))[:MAX_POLES]
+    px, py = cx[i[order]].astype(float), cy[j[order]].astype(float)
+    # Zoom in on each pole: 9 x 9 samples, keep the largest, shrink the box, three times.
+    t = np.linspace(-1, 1, 9)
+    bx, by = hx, hy
+    for _ in range(4):
+        X = px[:, None, None] + bx * t[None, None, :]
+        Y = py[:, None, None] + by * t[None, :, None]
+        X, Y = np.broadcast_arrays(X, Y)
+        R = _eval(req, formula, X.reshape(len(px), -1), Y.reshape(len(px), -1), "N")
+        R = np.where(R == 0, np.inf, np.nan_to_num(R, nan=-np.inf))
+        best = np.argmax(R, axis=1)
+        px, py = X.reshape(len(px), -1)[np.arange(len(px)), best], Y.reshape(len(px), -1)[np.arange(len(px)), best]
+        bx, by = bx / 4, by / 4
+    # Snap to a nearby integer or half-integer when the refined spot is that close: the poles of these
+    # products sit on them, and the zoom above only gets within h/256.
+    for v, h in ((px, hx), (py, hy)):
+        snap = np.round(v * 2) / 2
+        close = np.abs(v - snap) < h / 64
+        v[close] = snap[close]
+
+    flag = norm_flag(req)
+    xlines, ylines = [], []
+    if flag == "Y":
+        # Ring peak along each of the four directions, searched outward then refined by golden section in
+        # log distance. With a small m the ring can sit 1e-24 from the pole; Im offsets that small are
+        # still representable next to y = 0 (Re offsets next to n aren't, and those just stay at the pole).
+        r = np.geomspace(1e-80, 8 * max(hx, hy), 240)
+        phi = (np.sqrt(5) - 1) / 2
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            V = _eval(req, formula, px[:, None] + dx * r, py[:, None] + dy * r, "Y")
+            k = np.clip(np.argmax(np.nan_to_num(V, nan=-np.inf), axis=1), 1, len(r) - 2)
+            a, b = np.log(r[k - 1]), np.log(r[k + 1])
+            for _ in range(40):
+                c, d = b - phi * (b - a), a + phi * (b - a)
+                fc = _eval(req, formula, px + dx * np.exp(c), py + dy * np.exp(c), "Y")
+                fd = _eval(req, formula, px + dx * np.exp(d), py + dy * np.exp(d), "Y")
+                left = np.nan_to_num(fc, nan=-np.inf) >= np.nan_to_num(fd, nan=-np.inf)
+                b, a = np.where(left, d, b), np.where(left, a, c)
+            rr = np.exp((a + b) / 2)
+            (xlines if dx else ylines).append(px + dx * rr if dx else py + dy * rr)
+    else:
+        # Raw: a hair off the pole is already past the cap.
+        for sgn in (1, -1):
+            xlines.append(px + sgn * hx * 1e-3)
+            ylines.append(py + sgn * hy * 1e-3)
+    return px, py, (tuple(xlines), tuple(ylines))
 
 
 def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 360) -> dict:

@@ -280,3 +280,14 @@ def test_flux_endpoint(client):
     body = r.json()
     assert [x["n"] for x in body["rings"]] == [1, 2, 3, 4]
     assert body["m"] is None and all(abs(x["flux"]) < 0.01 for x in body["rings"])
+
+
+def test_pole_detail_lifts_every_composite_spike_to_the_top():
+    from app_backend.divisor.render import PlotRequest, surface
+
+    base = dict(function="2", mode="3d", xmin=0, xmax=30, ymin=-9, ymax=9, resolution=0.04, normalize=True, power_stretch=0.15)
+    X, Y, W, *_ = surface(PlotRequest(**base, adaptive=True), "t")
+    top = float(W.max())
+    for n in (22, 24, 25, 26, 27, 28):
+        near = np.abs(X[0] - n) < 0.5
+        assert float(W[:, near].max()) == pytest.approx(top, rel=1e-3), n
