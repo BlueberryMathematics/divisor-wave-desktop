@@ -48,6 +48,9 @@ export interface PlotParams {
   shine?: number;
   /** Respace rows and columns toward the poles, same point count. */
   adaptive?: boolean;
+  /** Green's theorem at the integers: flux of ln|f| out of a disk of radius green_eps around each n. */
+  green?: boolean;
+  green_eps?: number;
   /** GPU only: level line and cross-sections under the mouse. */
   hover_contours?: boolean;
   /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */
@@ -185,6 +188,20 @@ export async function saveView(plotId: string, png: Blob, camera: number[]): Pro
   form.append("camera", JSON.stringify(camera));
   return api<Plot>(`/api/plots/${plotId}/view`, { method: "PUT", body: form });
 }
+
+export interface IntegerFlux {
+  n: number;
+  /** (1/2π) ∮ ∂ln|f|/∂r ds; null when a zero or pole sits on the circle. */
+  flux: number | null;
+  /** -flux/m: zeros minus poles of g for a surface |g|^-m; null for expression formulas. */
+  count: number | null;
+}
+
+export const fetchFlux = (params: PlotParams) =>
+  api<{ eps: number; m: number | null; rings: IntegerFlux[] }>("/api/flux", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
 
 export const renderPlot = (params: PlotParams) =>
   api<Plot>("/api/plots", { method: "POST", body: JSON.stringify(params) });

@@ -2,6 +2,7 @@
 
 import io
 import json
+import math
 from typing import Literal, get_args
 
 import matplotlib.pyplot as plt
@@ -11,6 +12,7 @@ from matplotlib.ticker import FuncFormatter, MaxNLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
 
+from . import compute
 from .compute import compute_grid
 from .special_functions import Special_Functions
 
@@ -95,6 +97,9 @@ class PlotRequest(BaseModel):
     hover_contours: bool = False
     # Pole detail: same point count, rows and columns respaced to crowd in where the surface bends.
     adaptive: bool = False
+    # Green's theorem at the integers: disk radius for /api/flux (the toggle itself lives in the app).
+    green: bool = False
+    green_eps: float = Field(default=0.35, ge=0.05, le=0.49)
     # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
     color_by: Literal["height", "gamma"] = "height"
     # Shade a 3D surface with a light source, so steep walls read as shapes.
@@ -240,6 +245,45 @@ def adaptive_axes(req: PlotRequest, formula: dict | None, xs: np.ndarray, ys: np
     rx = bend(W, 1).max(axis=0)
     ry = bend(W, 0).max(axis=1)
     return _respace(cx, rx, len(xs)), _respace(cy, ry, len(ys))
+
+
+def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 360) -> dict:
+    """Green's theorem on the plotted function f at each integer n in the region: the outward flux of
+    grad ln|f| through |z - n| = eps, over 2 pi. Where ln|f| is harmonic (f analytic, nonzero) that is
+    zeros minus poles of f inside the disk, so a surface W = |g|^-m gives -m per zero of g. Uses the raw
+    surface (no Γ normalization or scale), and a radial central difference for the normal derivative."""
+    eps = req.green_eps
+    lo, hi = math.ceil(max(req.xmin + eps, 1)), math.floor(req.xmax - eps)
+    ns = list(range(lo, hi + 1))[:200] if req.ymin <= -eps and req.ymax >= eps else []
+    if not ns:
+        return {"eps": eps, "rings": []}
+    th = np.linspace(0, 2 * np.pi, samples, endpoint=False)
+    u = np.exp(1j * th)
+    h = 0.04 * eps
+    rows = [n + r * u for n in ns for r in (eps - h, eps + h)]
+    Z = np.array(rows + [np.full(samples, complex(n, 0)) for n in ns])
+    with np.errstate(all="ignore"):
+        W = np.abs(_grid(req, formula, Z.real, Z.imag, "N"))
+        L = np.log(W)
+    k = len(ns)
+    # For a surface |g|^-m, -flux/m counts g's zeros minus poles. Expression formulas have no such m.
+    m = None
+    if formula is None and req.function in compute._DEFAULTS:
+        m = compute._resolve(req.function, "N", req.m, req.beta)[0]
+    elif formula is not None and formula.get("mode") == "term":
+        from . import expr
+
+        m = req.m if req.m is not None else expr.TERM_DEFAULTS[0]
+    rings = []
+    for i, n in enumerate(ns):
+        inner, outer = L[2 * i], L[2 * i + 1]
+        ok = np.isfinite(inner) & np.isfinite(outer)
+        # Bad samples (a zero or pole on the circle itself) make the number meaningless.
+        f = float(np.mean((outer - inner) / (2 * h)) * eps) if ok.mean() > 0.98 else None
+        c = float(W[2 * k + i][0])
+        count = None if f is None or not m else round(-f / m, 3)
+        rings.append({"n": n, "flux": None if f is None else round(f, 5), "count": count, "center": c if math.isfinite(c) else None})
+    return {"eps": eps, "m": m, "rings": rings}
 
 
 def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:

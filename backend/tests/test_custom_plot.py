@@ -262,3 +262,21 @@ def test_pole_detail_packs_points_onto_the_pole_line():
     head = json.loads(blob[4 : 4 + n])
     assert len(head["xs"]) == head["nx"] and len(head["ys"]) == head["ny"]
     assert head["x"] == [head["xs"][0], head["xs"][-1]]
+
+
+def test_flux_at_integers_counts_zeros_at_composites():
+    from app_backend.divisor.render import PlotRequest, integer_flux
+
+    r = integer_flux(PlotRequest(function="2", mode="3d", xmin=1.5, xmax=12.5, ymin=-2, ymax=2, green=True))
+    counts = {x["n"]: x["count"] for x in r["rings"]}
+    # Product of Product Rep. for Sin: tau(n) - 2 zeros at n, none at a prime.
+    for n, want in {3: 0, 4: 1, 5: 0, 6: 2, 7: 0, 9: 1, 11: 0, 12: 4}.items():
+        assert counts[n] == pytest.approx(want, abs=0.1), n
+
+
+def test_flux_endpoint(client):
+    r = client.post("/api/flux", headers=AUTH, json={"function": "20", "xmin": 0.5, "xmax": 4.5, "ymin": -2, "ymax": 2})
+    assert r.status_code == 200
+    body = r.json()
+    assert [x["n"] for x in body["rings"]] == [1, 2, 3, 4]
+    assert body["m"] is None and all(abs(x["flux"]) < 0.01 for x in body["rings"])

@@ -20,12 +20,15 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/backend";
+import { cn } from "@/lib/utils";
 import {
   activePreset,
   COLORMAPS,
   type Colormap,
   type FunctionInfo,
+  fetchFlux,
   fitCoefficients,
+  type IntegerFlux,
   gridPoints,
   MAX_POINTS,
   renderPlot,
@@ -59,6 +62,7 @@ function PlotPage() {
   // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
   // render waiting to be filed in the gallery once it's drawn.
   const [savedCamera, setSavedCamera] = useState<number[] | null>(null);
+  const [flux, setFlux] = useState<{ eps: number; rings: IntegerFlux[] } | null>(null);
   const gridFor = useRef<string | null>(null);
   const tried = useRef<string | null>(null);
   const pending = useRef<{ grid: Grid; params: typeof params; at: number } | null>(null);
@@ -101,6 +105,23 @@ function PlotPage() {
       latex: picker.lab?.latex ?? "",
     },
   }[picker.source];
+  // Green's theorem at the integers: recomputed when the function, region or disk changes, not the view.
+  const fluxKey = params.green
+    ? JSON.stringify([params.function, params.latex, params.xmin, params.xmax, params.ymin, params.ymax, params.m, params.beta, params.green_eps])
+    : null;
+  useEffect(() => {
+    if (!fluxKey) return setFlux(null);
+    let cancelled = false;
+    const id = setTimeout(() => {
+      fetchFlux(usePlot.getState().params)
+        .then((r) => !cancelled && setFlux(r))
+        .catch((e) => !cancelled && toast.error("Green's theorem failed", { description: String(e) }));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [fluxKey]);
   const nothing = !selection(picker) || (custom && validation?.ok === false);
   const points = gridPoints(params);
   const tooBig = points > MAX_POINTS;
@@ -276,6 +297,7 @@ function PlotPage() {
             lightElev: params.light_elev,
             shine: params.shine,
             hoverContours: params.hover_contours,
+            rings: flux?.rings.map((r) => ({ n: r.n, eps: flux.eps, tone: ringTone(r) })),
             elev: params.elev,
             azim: params.azim,
           }}
@@ -300,6 +322,8 @@ function PlotPage() {
           }
         />
       )}
+
+      {flux && flux.rings.length > 0 && <FluxStrip rings={flux.rings} eps={flux.eps} />}
 
       <Inspector>
         <InspectorSection title="Function">
@@ -508,6 +532,28 @@ function PlotPage() {
           </p>
         </InspectorSection>
 
+        <InspectorSection title="Green's theorem">
+          <Switch size="sm" checked={params.green ?? false} onCheckedChange={(green) => set({ green })}>
+            Flux at each integer
+          </Switch>
+          {params.green && (
+            <>
+              <SliderRow
+                label="Disk radius ε"
+                value={params.green_eps ?? 0.35}
+                min={0.05}
+                max={0.49}
+                step={0.01}
+                onChange={(green_eps) => set({ green_eps })}
+              />
+              <p className="text-xs text-ink-muted">
+                Flux of ln|f| out of a disk around each integer, over 2π. For a surface |g|^−m the count is −flux/m:
+                zeros minus poles of g inside. Green rings are 0, orange ones aren't.
+              </p>
+            </>
+          )}
+        </InspectorSection>
+
         <InspectorSection title="Coefficients">
           <div className="grid grid-cols-2 gap-2">
             <NumberField label="m" placeholder="default" value={params.m} onChange={(m) => set({ m })} />
@@ -590,6 +636,48 @@ function SliderRow({
         thumbLabels={[label]}
         onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
       />
+    </div>
+  );
+}
+
+function ringTone(r: IntegerFlux): "zero" | "count" | "bad" {
+  const v = r.count ?? r.flux;
+  if (v === null) return "bad";
+  return Math.abs(v) < 0.25 ? "zero" : "count";
+}
+
+/** One chip per integer: n over its zero count (or raw flux when the surface has no m). */
+function FluxStrip({ rings, eps }: { rings: IntegerFlux[]; eps: number }) {
+  const counts = rings.some((r) => r.count !== null);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between text-sm">
+        <span className="font-medium">Flux around each integer</span>
+        <span className="text-xs text-ink-muted">
+          ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {rings.map((r) => {
+          const tone = ringTone(r);
+          const v = counts ? r.count : r.flux;
+          return (
+            <div
+              key={r.n}
+              title={`flux ${r.flux ?? "n/a (zero or pole on the circle)"}`}
+              className={cn(
+                "flex w-14 flex-col items-center rounded-control border px-1 py-0.5 font-mono text-xs tabular-nums",
+                tone === "zero" && "border-[#2dd4bf]/60 text-[#0f766e] dark:text-[#5eead4]",
+                tone === "count" && "border-[#fb923c]/60 text-[#c2410c] dark:text-[#fdba74]",
+                tone === "bad" && "text-ink-muted",
+              )}
+            >
+              <span className="font-semibold">{r.n}</span>
+              <span>{v === null ? "—" : v.toFixed(2)}</span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

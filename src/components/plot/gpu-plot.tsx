@@ -25,7 +25,28 @@ export interface GpuView {
   shine?: number;
   /** Draw the level line and cross-sections under the mouse. */
   hoverContours?: boolean;
+  /** Green's theorem disks to draw on the surface: green for flux 0, orange otherwise. */
+  rings?: { n: number; eps: number; tone: "zero" | "count" | "bad" }[];
 }
+
+/** Fractional index of v along a grid axis: evenly spaced, or the given sample positions. */
+function fracIndex(v: number, lo: number, hi: number, n: number, at?: number[]) {
+  if (!at) return Math.min(n - 1, Math.max(0, ((v - lo) / (hi - lo || 1)) * (n - 1)));
+  let a = 0;
+  let b = at.length - 1;
+  if (v <= (at[0] ?? v)) return 0;
+  if (v >= (at[b] ?? v)) return b;
+  while (b - a > 1) {
+    const m = (a + b) >> 1;
+    if ((at[m] ?? 0) <= v) a = m;
+    else b = m;
+  }
+  const p = at[a] ?? 0;
+  const q = at[b] ?? 1;
+  return a + (v - p) / (q - p || 1);
+}
+
+const RING_COLOR = { zero: 0x2dd4bf, count: 0xfb923c, bad: 0x9ca3af } as const;
 
 type DragMode = "orbit" | "pan" | "zoom";
 
@@ -355,6 +376,42 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       scene.add(overlay);
       surface.current = { mesh, overlay, nx, ny, W, gx, gy, toX, toY, toZ };
 
+      // Green's theorem disks, traced on the surface just above it.
+      if (view.rings?.length) {
+        const height = (x: number, y: number) => {
+          const fi = fracIndex(x, x0, x1, nx, grid.xs);
+          const fj = fracIndex(y, y0, y1, ny, grid.ys);
+          const i = Math.min(nx - 2, Math.floor(fi));
+          const j = Math.min(ny - 2, Math.floor(fj));
+          const a = fi - i;
+          const b = fj - j;
+          const w = (ii: number, jj: number) => W[jj * nx + ii] ?? 0;
+          return (
+            (1 - a) * (1 - b) * w(i, j) + a * (1 - b) * w(i + 1, j) + (1 - a) * b * w(i, j + 1) + a * b * w(i + 1, j + 1)
+          );
+        };
+        const lift = is3d ? 0.02 : 0.03;
+        for (const r of view.rings) {
+          if (r.n - r.eps < x0 || r.n + r.eps > x1 || -r.eps < y0 || r.eps > y1) continue;
+          const pts: InstanceType<Three["Vector3"]>[] = [];
+          let top = 0;
+          for (let t = 0; t < 96; t++) {
+            const th = (t / 96) * 2 * Math.PI;
+            const x = r.n + r.eps * Math.cos(th);
+            const y = r.eps * Math.sin(th);
+            const z = is3d ? toZ(height(x, y)) + lift : lift;
+            top = Math.max(top, z);
+            pts.push(new T.Vector3(toX(x), toY(y), z));
+          }
+          // A tube, not a line: WebGPU lines are always 1px.
+          const tube = new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 96, 0.018 * Math.max(1, sx * r.eps * 2), 6, true);
+          scene.add(new T.Mesh(tube, new T.MeshBasicMaterial({ color: RING_COLOR[r.tone] })));
+          const tag = label(T, String(r.n), 26, r.tone === "zero" ? "#5eead4" : r.tone === "count" ? "#fdba74" : "#9ca3af");
+          tag.position.set(toX(r.n), toY(r.eps) + 0.12, top + 0.12);
+          scene.add(tag);
+        }
+      }
+
       // Axes: the box, grid lines on the back panes, tick labels, titles.
       const ax0 = toX(x0);
       const ax1 = toX(x1);
@@ -609,7 +666,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
 
     return (
       <div className={cn("flex flex-col", className)}>
-        <div ref={host} className="relative min-h-80 w-full flex-1 overflow-hidden rounded-surface border bg-black">
+        <div ref={host} className="relative min-h-0 w-full flex-1 overflow-hidden rounded-surface border bg-black">
           <PlotToolbar
             groups={[
               [{ id: "camera", label: "Copy image", onClick: () => void copyImage() }],
@@ -642,7 +699,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
             </div>
           )}
         </div>
-        <div className="mt-1 flex justify-between text-ink-muted text-xs">
+        <div className="mt-1 flex shrink-0 justify-between text-ink-muted text-xs">
           <span>{error ? `GPU renderer failed: ${error}` : grid.title}</span>
           <span>
             {backend &&

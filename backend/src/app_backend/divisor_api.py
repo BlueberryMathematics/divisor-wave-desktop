@@ -14,6 +14,7 @@ from .divisor.render import (
     Coefficients,
     PlotRequest,
     auto_coefficients,
+    integer_flux,
     shrink_grid,
     surface_bytes,
 )
@@ -171,6 +172,15 @@ def divisor_router(settings: Settings) -> APIRouter:
             return Response(surface_bytes(req, name, formula), media_type="application/octet-stream")
         except Exception as exc:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Grid failed: {exc}") from exc
+
+    @api.post("/flux")
+    def plot_flux(req: PlotRequest) -> dict:
+        """Green's theorem at each integer for the plotted function: flux of ln|f| out of a small disk."""
+        _, formula, _ = resolve(req.function, req.latex)
+        try:
+            return integer_flux(req, formula)
+        except Exception as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Flux failed: {exc}") from exc
 
     async def _png(file: UploadFile) -> bytes:
         png = await file.read()
