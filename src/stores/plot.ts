@@ -14,6 +14,12 @@ interface PlotState {
   load: (params: PlotParams, plotId: string, title?: string) => void;
   setCurrent: (plotId: string | null) => void;
   reset: () => void;
+  /** The formula box above the plot: full width, shrunk to the left, or moved into the sidebar. */
+  formulaView: "full" | "compact" | "hidden";
+  setFormulaView: (v: "full" | "compact" | "hidden") => void;
+  /** The Green's theorem chip strip under the plot, open or folded to its header. */
+  fluxOpen: boolean;
+  setFluxOpen: (open: boolean) => void;
 }
 
 const DEFAULT_PICKER: Picker = {
@@ -41,6 +47,10 @@ export const usePlot = create<PlotState>()(
           return { params: full, current, picker: pickerFor(full, s.picker, title) };
         }),
       setCurrent: (current) => set({ current }),
+      formulaView: "full",
+      setFormulaView: (formulaView) => set({ formulaView }),
+      fluxOpen: true,
+      setFluxOpen: (fluxOpen) => set({ fluxOpen }),
       // Keeps the function, as before the picker existed; only the settings go back to defaults.
       reset: () => set((s) => ({ params: applyPicker(DEFAULT_PARAMS, s.picker) })),
     }),

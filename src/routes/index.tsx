@@ -1,7 +1,19 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
-import { Download, ImageIcon, Play, RotateCcw, Sparkle, Square } from "@/components/icons";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  ImageIcon,
+  Minus,
+  Play,
+  RotateCcw,
+  Sparkle,
+  Square,
+} from "@/components/icons";
 import { NumberField } from "@/components/number-field";
 import { CustomLatexEditor, FunctionPicker, useLatexValidation } from "@/components/plot/function-picker";
 import { GpuPlot, type GpuPlotHandle } from "@/components/plot/gpu-plot";
@@ -10,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { IconButton } from "@/components/ui/icon-button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
 import { Progress } from "@/components/ui/progress";
@@ -62,6 +75,10 @@ function PlotPage() {
   // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
   // render waiting to be filed in the gallery once it's drawn.
   const [savedCamera, setSavedCamera] = useState<number[] | null>(null);
+  const formulaView = usePlot((s) => s.formulaView);
+  const setFormulaView = usePlot((s) => s.setFormulaView);
+  const fluxOpen = usePlot((s) => s.fluxOpen);
+  const setFluxOpen = usePlot((s) => s.setFluxOpen);
   const [flux, setFlux] = useState<{ eps: number; rings: IntegerFlux[] } | null>(null);
   const gridFor = useRef<string | null>(null);
   const tried = useRef<string | null>(null);
@@ -251,10 +268,35 @@ function PlotPage() {
         )
       }
     >
-      {(shown.latex || custom) && (
-        <div className="tex-color relative rounded-surface border bg-surface-raised px-4 py-2 text-ink">
+      {(shown.latex || custom) && formulaView !== "hidden" && (
+        <div
+          className={cn(
+            "tex-color relative rounded-surface border bg-surface-raised text-ink",
+            formulaView === "compact"
+              ? "flex items-center gap-1 self-start py-1 pr-10 pl-1 [&_.katex-display]:m-0 [&_.katex]:text-[0.7em]!"
+              : "px-4 py-2",
+          )}
+        >
+          <div className={cn("flex gap-0.5", formulaView === "full" && "absolute top-2 left-2")}>
+            <IconButton
+              size="sm"
+              label={formulaView === "compact" ? "Expand formula" : "Shrink formula to the left"}
+              icon={formulaView === "compact" ? <ChevronRight /> : <ChevronLeft />}
+              onClick={() => setFormulaView(formulaView === "compact" ? "full" : "compact")}
+            />
+            <IconButton
+              size="sm"
+              label="Hide formula (it stays in the sidebar)"
+              icon={<Minus />}
+              onClick={() => setFormulaView("hidden")}
+            />
+          </div>
           {shown.latex.trim() && (
-            <CopyButton text={shown.latex} label="Copy LaTeX" className="absolute top-2 right-2" />
+            <CopyButton
+              text={shown.latex}
+              label="Copy LaTeX"
+              className={cn("absolute right-2", formulaView === "full" ? "top-2" : "top-1/2 -translate-y-1/2")}
+            />
           )}
           {shown.latex.trim() ? (
             <Tex block>{shown.latex}</Tex>
@@ -323,10 +365,23 @@ function PlotPage() {
         />
       )}
 
-      {flux && flux.rings.length > 0 && <FluxStrip rings={flux.rings} eps={flux.eps} />}
+      {flux && flux.rings.length > 0 && (
+        <FluxStrip rings={flux.rings} eps={flux.eps} open={fluxOpen} onOpenChange={setFluxOpen} />
+      )}
 
       <Inspector>
         <InspectorSection title="Function">
+          {formulaView === "hidden" && shown.latex.trim() && (
+            <div className="tex-color flex items-start gap-1 overflow-x-auto rounded-area border bg-surface-raised p-1 text-ink [&_.katex-display]:m-0 [&_.katex]:text-[0.75em]!">
+              <IconButton
+                size="sm"
+                label="Show the formula above the plot"
+                icon={<Eye />}
+                onClick={() => setFormulaView("compact")}
+              />
+              <Tex block>{shown.latex}</Tex>
+            </div>
+          )}
           <FunctionPicker functions={functions} />
           <Field>
             <FieldLabel>Scale</FieldLabel>
@@ -643,41 +698,60 @@ function SliderRow({
 function ringTone(r: IntegerFlux): "zero" | "count" | "bad" {
   const v = r.count ?? r.flux;
   if (v === null) return "bad";
-  return Math.abs(v) < 0.25 ? "zero" : "count";
+  return Math.abs(v) < 0.5 ? "zero" : "count";
 }
 
-/** One chip per integer: n over its zero count (or raw flux when the surface has no m). */
-function FluxStrip({ rings, eps }: { rings: IntegerFlux[]; eps: number }) {
+/** One chip per integer, n over its zero count (or raw flux when the surface has no m), in a single
+ * scrolling row that folds down to its header. */
+function FluxStrip({
+  rings,
+  eps,
+  open,
+  onOpenChange,
+}: {
+  rings: IntegerFlux[];
+  eps: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const counts = rings.some((r) => r.count !== null);
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between text-sm">
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        onClick={() => onOpenChange(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 self-start text-xs text-ink-muted hover:text-ink"
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         <span className="font-medium">Flux around each integer</span>
-        <span className="text-xs text-ink-muted">
-          ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"}
+        <span>
+          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"}
         </span>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {rings.map((r) => {
-          const tone = ringTone(r);
-          const v = counts ? r.count : r.flux;
-          return (
-            <div
-              key={r.n}
-              title={`flux ${r.flux ?? "n/a (zero or pole on the circle)"}`}
-              className={cn(
-                "flex w-14 flex-col items-center rounded-control border px-1 py-0.5 font-mono text-xs tabular-nums",
-                tone === "zero" && "border-[#2dd4bf]/60 text-[#0f766e] dark:text-[#5eead4]",
-                tone === "count" && "border-[#fb923c]/60 text-[#c2410c] dark:text-[#fdba74]",
-                tone === "bad" && "text-ink-muted",
-              )}
-            >
-              <span className="font-semibold">{r.n}</span>
-              <span>{v === null ? "—" : v.toFixed(2)}</span>
-            </div>
-          );
-        })}
-      </div>
+      </button>
+      {open && (
+        <div className="flex gap-1 overflow-x-auto pb-1">
+          {rings.map((r) => {
+            const tone = ringTone(r);
+            const v = counts ? r.count : r.flux;
+            return (
+              <div
+                key={r.n}
+                title={`n = ${r.n}, flux ${r.flux ?? "n/a (zero or pole on the circle)"}`}
+                className={cn(
+                  "flex shrink-0 items-baseline gap-1 rounded-item border px-1.5 py-px font-mono text-[11px] tabular-nums",
+                  tone === "zero" && "border-[#2dd4bf]/50 text-[#0f766e] dark:text-[#5eead4]",
+                  tone === "count" && "border-[#fb923c]/50 text-[#c2410c] dark:text-[#fdba74]",
+                  tone === "bad" && "text-ink-muted",
+                )}
+              >
+                <span className="font-semibold">{r.n}</span>
+                <span className="opacity-80">{v === null ? "—" : counts ? Math.round(v * 100) / 100 : v.toFixed(3)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
