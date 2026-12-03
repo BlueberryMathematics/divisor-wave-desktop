@@ -346,7 +346,7 @@ def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 3
     """Green's theorem on the plotted function f at each integer n in the region: the outward flux of
     grad ln|f| through |z - n| = eps, over 2 pi. Where ln|f| is harmonic (f analytic, nonzero) that is
     zeros minus poles of f inside the disk, so a surface W = |g|^-m gives -m per zero of g. Uses the raw
-    surface (no Γ normalization or scale), and a radial central difference for the normal derivative."""
+    surface (no Γ normalization, scale, column normalize or power stretch), and a radial central difference for the normal derivative."""
     eps = req.green_eps
     lo, hi = math.ceil(max(req.xmin + eps, 1)), math.floor(req.xmax - eps)
     ns = list(range(lo, hi + 1))[:200] if req.ymin <= -eps and req.ymax >= eps else []
@@ -358,7 +358,8 @@ def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 3
     rows = [n + r * u for n in ns for r in (eps - h, eps + h)]
     Z = np.array(rows + [np.full(samples, complex(n, 0)) for n in ns])
     with np.errstate(all="ignore"):
-        W = np.abs(_grid(req, formula, Z.real, Z.imag, "N"))
+        # Before column normalize and power stretch: those rescale ln|f| and would scale the count with them.
+        W = np.abs(_eval(req, formula, Z.real, Z.imag, "N"))
         L = np.log(W)
     k = len(ns)
     # For a surface |g|^-m, -flux/m counts g's zeros minus poles. Expression formulas have no such m.

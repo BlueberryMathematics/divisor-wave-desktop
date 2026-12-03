@@ -268,11 +268,12 @@ def test_pole_detail_packs_points_onto_the_pole_line():
 def test_flux_at_integers_counts_zeros_at_composites():
     from app_backend.divisor.render import PlotRequest, integer_flux
 
-    r = integer_flux(PlotRequest(function="2", mode="3d", xmin=1.5, xmax=12.5, ymin=-2, ymax=2, green=True))
-    counts = {x["n"]: x["count"] for x in r["rings"]}
-    # Product of Product Rep. for Sin: tau(n) - 2 zeros at n, none at a prime.
-    for n, want in {3: 0, 4: 1, 5: 0, 6: 2, 7: 0, 9: 1, 11: 0, 12: 4}.items():
-        assert counts[n] == pytest.approx(want, abs=0.1), n
+    # Product of Product Rep. for Sin: tau(n) - 2 zeros at n, none at a prime; shaping doesn't change it.
+    for shaping in ({}, {"power_stretch": 0.15}, {"col_normalize": True}):
+        req = PlotRequest(function="2", mode="3d", xmin=1.5, xmax=25.5, ymin=-2, ymax=2, green=True, **shaping)
+        counts = {x["n"]: x["count"] for x in integer_flux(req)["rings"]}
+        for n, want in {3: 0, 4: 1, 5: 0, 6: 2, 7: 0, 9: 1, 11: 0, 12: 4, 24: 6, 25: 1}.items():
+            assert counts[n] == pytest.approx(want, abs=0.1), (shaping, n)
 
 
 def test_flux_endpoint(client):
