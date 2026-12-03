@@ -26,7 +26,7 @@ export interface GpuView {
   /** Draw the level line and cross-sections under the mouse. */
   hoverContours?: boolean;
   /** Green's theorem disks to draw on the surface: green for flux 0, orange otherwise. */
-  rings?: { n: number; eps: number; tone: "zero" | "count" | "bad" }[];
+  rings?: { n: number; eps: number; tone: "zero" | "count" | "bad"; count?: number }[];
 }
 
 /** Fractional index of v along a grid axis: evenly spaced, or the given sample positions. */
@@ -46,7 +46,13 @@ function fracIndex(v: number, lo: number, hi: number, n: number, at?: number[]) 
   return a + (v - p) / (q - p || 1);
 }
 
-const RING_COLOR = { zero: 0x2dd4bf, count: 0xfb923c, bad: 0x9ca3af } as const;
+/** Rings are two tones, a core inside a contrasting rim, since no single hue stands out on every
+ * colormap: white with a black rim means no zeros, black with a white rim means some. */
+const RING_TONES = {
+  zero: { core: 0xffffff, rim: 0x000000 },
+  count: { core: 0x000000, rim: 0xffffff },
+  bad: { core: 0x9ca3af, rim: 0x000000 },
+} as const;
 
 type DragMode = "orbit" | "pan" | "zoom";
 
@@ -101,16 +107,25 @@ function fmt(v: number, log: boolean): string {
     : String(Number(v.toPrecision(4)));
 }
 
-function label(T: Three, text: string, px = 34, color = "#c9ced8") {
+function label(T: Three, text: string, px = 34, color = "#c9ced8", bg?: string) {
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d") as CanvasRenderingContext2D;
-  ctx.font = `${px}px system-ui, sans-serif`;
-  c.width = Math.ceil(ctx.measureText(text).width) + 8;
+  const font = `${bg ? "600 " : ""}${px}px system-ui, sans-serif`;
+  ctx.font = font;
+  const pad = bg ? px * 0.35 : 4;
+  c.width = Math.ceil(ctx.measureText(text).width + 2 * pad);
   c.height = Math.ceil(px * 1.3);
-  ctx.font = `${px}px system-ui, sans-serif`;
+  if (bg) {
+    // A pill behind the text, so it reads over any colormap.
+    ctx.fillStyle = bg;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, c.width, c.height, c.height / 2);
+    ctx.fill();
+  }
+  ctx.font = font;
   ctx.fillStyle = color;
   ctx.textBaseline = "middle";
-  ctx.fillText(text, 4, c.height / 2);
+  ctx.fillText(text, pad, c.height / 2);
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
   const s = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
@@ -404,10 +419,23 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
             pts.push(new T.Vector3(toX(x), toY(y), z));
           }
           // A tube, not a line: WebGPU lines are always 1px.
-          const tube = new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 96, 0.018 * Math.max(1, sx * r.eps * 2), 6, true);
-          scene.add(new T.Mesh(tube, new T.MeshBasicMaterial({ color: RING_COLOR[r.tone] })));
-          const tag = label(T, String(r.n), 26, r.tone === "zero" ? "#5eead4" : r.tone === "count" ? "#fdba74" : "#9ca3af");
-          tag.position.set(toX(r.n), toY(r.eps) + 0.12, top + 0.12);
+          const curve = new T.CatmullRomCurve3(pts, true);
+          const w = 0.018 * Math.max(1, sx * r.eps * 2);
+          const tone = RING_TONES[r.tone];
+          // The rim is a fatter tube around the core; it skips the depth buffer so the core draws over it.
+          const rim = new T.Mesh(
+            new T.TubeGeometry(curve, 96, w * 1.45, 6, true),
+            new T.MeshBasicMaterial({ color: tone.rim, depthWrite: false }),
+          );
+          const core = new T.Mesh(new T.TubeGeometry(curve, 96, w, 6, true), new T.MeshBasicMaterial({ color: tone.core }));
+          rim.renderOrder = 6;
+          core.renderOrder = 7;
+          scene.add(rim, core);
+          const tag =
+            r.tone === "count"
+              ? label(T, r.count === undefined ? String(r.n) : `${r.n}·${r.count}`, 17, "#ffffff", "rgba(0,0,0,0.92)")
+              : label(T, String(r.n), 15, "#111111", "rgba(255,255,255,0.94)");
+          tag.position.set(toX(r.n), toY(r.eps) + 0.05, top + 0.08);
           scene.add(tag);
         }
       }

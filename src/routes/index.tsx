@@ -256,6 +256,11 @@ function PlotPage() {
           </div>
         ) : (
           <div className="flex items-center gap-2">
+            {formulaView === "hidden" && shown.latex.trim() && (
+              <Button variant="secondary" onClick={() => setFormulaView("compact")}>
+                <Eye /> Formula
+              </Button>
+            )}
             {gpu && grid && (
               <Button variant="secondary" onClick={saveCurrentView} disabled={saving || !current}>
                 {saving ? <Spinner size="sm" /> : <Download />} Save view
@@ -339,7 +344,12 @@ function PlotPage() {
             lightElev: params.light_elev,
             shine: params.shine,
             hoverContours: params.hover_contours,
-            rings: flux?.rings.map((r) => ({ n: r.n, eps: flux.eps, tone: ringTone(r) })),
+            rings: flux?.rings.map((r) => ({
+              n: r.n,
+              eps: flux.eps,
+              tone: ringTone(r),
+              count: r.count === null ? undefined : Math.round(r.count),
+            })),
             elev: params.elev,
             azim: params.azim,
           }}
@@ -603,7 +613,7 @@ function PlotPage() {
               />
               <p className="text-xs text-ink-muted">
                 Flux of ln|f| out of a disk around each integer, over 2π. For a surface |g|^−m the count is −flux/m:
-                zeros minus poles of g inside. Green rings are 0, orange ones aren't.
+                zeros minus poles of g inside. Black rings have zeros inside, white ones don't.
               </p>
             </>
           )}
@@ -726,7 +736,7 @@ function FluxStrip({
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         <span className="font-medium">Flux around each integer</span>
         <span>
-          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"}
+          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"} · black ring: zeros, white: none
         </span>
       </button>
       {open && (
@@ -740,8 +750,10 @@ function FluxStrip({
                 title={`n = ${r.n}, flux ${r.flux ?? "n/a (zero or pole on the circle)"}`}
                 className={cn(
                   "flex shrink-0 items-baseline gap-1 rounded-item border px-1.5 py-px font-mono text-[11px] tabular-nums",
-                  tone === "zero" && "border-[#2dd4bf]/50 text-[#0f766e] dark:text-[#5eead4]",
-                  tone === "count" && "border-[#fb923c]/50 text-[#c2410c] dark:text-[#fdba74]",
+                  // Same code as the rings: filled black = has zeros, white = none. Fixed colors, not the
+                  // theme's, so a chip always matches its ring.
+                  tone === "count" && "border-black bg-black text-white",
+                  tone === "zero" && "border-black/40 bg-white text-black",
                   tone === "bad" && "text-ink-muted",
                 )}
               >
