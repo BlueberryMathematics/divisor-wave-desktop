@@ -242,3 +242,23 @@ def test_lighting_controls_change_the_render():
     dim = render_png(PlotRequest(**base, light_strength=0.5), "f")
     bright = render_png(PlotRequest(**base, light_strength=3, light_azim=90, light_elev=70), "f")
     assert dim[:8] == bright[:8] == b"\x89PNG\r\n\x1a\n" and dim != bright
+
+
+def test_pole_detail_packs_points_onto_the_pole_line():
+    from app_backend.divisor.render import PlotRequest, surface, surface_bytes, shrink_grid
+    import json
+
+    base = dict(function="2", mode="3d", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=0.05)
+    X0, Y0, *_ = surface(PlotRequest(**base), "t")
+    X1, Y1, *_ = surface(PlotRequest(**base, adaptive=True), "t")
+    assert X1.shape == X0.shape
+    assert (X1[0, 0], X1[0, -1]) == pytest.approx((X0[0, 0], X0[0, -1]))
+    near = lambda Y: int((abs(Y[:, 0]) < 0.3).sum())  # noqa: E731
+    assert near(Y1) >= 3 * near(Y0)
+    assert (np.diff(X1[0]) > 0).all() and (np.diff(Y1[:, 0]) > 0).all()
+
+    blob = shrink_grid(surface_bytes(PlotRequest(**base, adaptive=True), "t"), max_points=10_000)
+    n = int.from_bytes(blob[:4], "little")
+    head = json.loads(blob[4 : 4 + n])
+    assert len(head["xs"]) == head["nx"] and len(head["ys"]) == head["ny"]
+    assert head["x"] == [head["xs"][0], head["xs"][-1]]

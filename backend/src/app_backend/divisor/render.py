@@ -93,6 +93,8 @@ class PlotRequest(BaseModel):
     light_elev: float = Field(default=45.0, ge=0, le=90)
     shine: float = Field(default=0.45, ge=0, le=1)
     hover_contours: bool = False
+    # Pole detail: same point count, rows and columns respaced to crowd in where the surface bends.
+    adaptive: bool = False
     # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
     color_by: Literal["height", "gamma"] = "height"
     # Shade a 3D surface with a light source, so steep walls read as shapes.
@@ -180,9 +182,10 @@ def _grid(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, 
 def surface(req: PlotRequest, name: str, formula: dict | None = None):
     """The grid both renderers draw: (X, Y, W, G or None, title). `formula` is a spec from expr.custom_spec /
     lab_spec; without one, `req.function` is a library id."""
-    X, Y = np.meshgrid(
-        np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
-    )
+    xs, ys = np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
+    if req.adaptive:
+        xs, ys = adaptive_axes(req, formula, xs, ys)
+    X, Y = np.meshgrid(xs, ys)
     W = _grid(req, formula, X, Y, norm_flag(req))
     # Γ pattern: the Γ-normalized surface's colors painted onto this one, so its bands follow the real shape.
     gamma_colors = req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y"
@@ -195,6 +198,48 @@ def surface(req: PlotRequest, name: str, formula: dict | None = None):
         W, clipped = clip_spikes(W)
     title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
     return X, Y, W, G, title
+
+
+ADAPT_GAIN = 12.0
+
+
+def _respace(coarse: np.ndarray, rough: np.ndarray, n: int) -> np.ndarray:
+    """n points over coarse's span, spaced so each gap holds an equal share of 1 + gain * roughness."""
+    peak = rough.max()
+    dens = 1.0 + ADAPT_GAIN * (rough / peak if peak > 0 else rough)
+    # Widen each bump a little so the sides of a pole get points too, not just its center line.
+    dens = np.convolve(np.pad(dens, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    seg = 0.5 * (dens[1:] + dens[:-1]) * np.diff(coarse)
+    cdf = np.concatenate([[0.0], np.cumsum(seg)])
+    return np.interp(np.linspace(0, cdf[-1], n), cdf, coarse)
+
+
+def adaptive_axes(req: PlotRequest, formula: dict | None, xs: np.ndarray, ys: np.ndarray):
+    """Respaces xs and ys (same lengths, same ends) toward the columns and rows where a coarse pass
+    at twice the step bends hardest. Poles of these products sit on a few lines, so a tensor grid
+    catches them without breaking the mesh into patches."""
+    if len(xs) < 8 or len(ys) < 8:
+        return xs, ys
+    cx = np.append(xs[::2], xs[-1]) if (len(xs) - 1) % 2 else xs[::2]
+    cy = np.append(ys[::2], ys[-1]) if (len(ys) - 1) % 2 else ys[::2]
+    CX, CY = np.meshgrid(cx, cy)
+    W = apply_scale(_grid(req, formula, CX, CY, norm_flag(req)), req.scale)
+    W, _ = clip_spikes(np.where(np.isfinite(W), W, np.nan))
+    span = float(np.ptp(W)) or 1.0
+    W = W / span
+    # Bend per node: |second difference|, plus the slope so a steep wall counts too.
+    def bend(A: np.ndarray, axis: int) -> np.ndarray:
+        d1 = np.abs(np.diff(A, axis=axis))
+        d2 = np.abs(np.diff(A, n=2, axis=axis))
+        pad = [(0, 0)] * 2
+        pad[axis] = (1, 1)
+        d2 = np.pad(d2, pad, mode="edge")
+        pad[axis] = (0, 1)
+        return d2 + 0.5 * np.pad(d1, pad, mode="edge")
+
+    rx = bend(W, 1).max(axis=0)
+    ry = bend(W, 0).max(axis=1)
+    return _respace(cx, rx, len(xs)), _respace(cy, ry, len(ys))
 
 
 def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
@@ -215,6 +260,8 @@ def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> b
         "log": req.scale == "log",
         "luts": luts,
     }
+    if req.adaptive:
+        head |= {"xs": X[0].astype(float).round(6).tolist(), "ys": Y[:, 0].astype(float).round(6).tolist()}
     body = W.tobytes()
     if G is not None:
         body += np.nan_to_num(G.astype(np.float32)).tobytes()
@@ -259,6 +306,9 @@ def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
         "y": [y0, y0 + (y1 - y0) * last_y / (ny - 1)],
         "z": [float(grids[0].min()), float(grids[0].max())],
     }
+    if "xs" in head:
+        xs, ys = head["xs"][::step], head["ys"][::step]
+        head |= {"xs": xs, "ys": ys, "x": [xs[0], xs[-1]], "y": [ys[0], ys[-1]]}
     return _pack(head, np.ascontiguousarray(grids, dtype="<f4").tobytes())
 
 

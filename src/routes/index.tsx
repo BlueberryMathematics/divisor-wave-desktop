@@ -500,6 +500,12 @@ function PlotPage() {
             step={0.01}
             onChange={(v) => v !== null && v > 0 && set({ resolution: v })}
           />
+          <Switch size="sm" checked={params.adaptive ?? false} onCheckedChange={(adaptive) => set({ adaptive })}>
+            Pole detail
+          </Switch>
+          <p className="text-xs text-ink-muted">
+            Same number of points, packed tighter where the surface bends hardest, so poles come out sharp.
+          </p>
         </InspectorSection>
 
         <InspectorSection title="Coefficients">

@@ -7,6 +7,9 @@ export interface Grid {
   x: [number, number];
   y: [number, number];
   z: [number, number];
+  /** Sample positions when the grid isn't evenly spaced (Pole detail). */
+  xs?: number[];
+  ys?: number[];
   title: string;
   log: boolean;
   luts: Record<Colormap, number[]>;

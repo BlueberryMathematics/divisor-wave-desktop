@@ -46,6 +46,8 @@ export interface PlotParams {
   light_azim?: number;
   light_elev?: number;
   shine?: number;
+  /** Respace rows and columns toward the poles, same point count. */
+  adaptive?: boolean;
   /** GPU only: level line and cross-sections under the mouse. */
   hover_contours?: boolean;
   /** matplotlib renders a PNG on the backend; "gpu" draws the same grid interactively in the app. */

@@ -249,10 +249,8 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       nx: number;
       ny: number;
       W: Float32Array | number[];
-      x0: number;
-      x1: number;
-      y0: number;
-      y1: number;
+      gx: (i: number) => number;
+      gy: (j: number) => number;
       toX: (x: number) => number;
       toY: (y: number) => number;
       toZ: (z: number) => number;
@@ -297,13 +295,16 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         const c = i / 255;
         toLin[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
       }
+      // Pole detail sends its own uneven sample positions.
+      const gx = (i: number) => grid.xs?.[i] ?? x0 + ((x1 - x0) * i) / Math.max(1, nx - 1);
+      const gy = (j: number) => grid.ys?.[j] ?? y0 + ((y1 - y0) * j) / Math.max(1, ny - 1);
       const pos = new Float32Array(nx * ny * 3);
       const col = new Float32Array(nx * ny * 3);
       for (let j = 0; j < ny; j++) {
-        const y = y0 + ((y1 - y0) * j) / Math.max(1, ny - 1);
+        const y = gy(j);
         for (let i = 0; i < nx; i++) {
           const k = j * nx + i;
-          const x = x0 + ((x1 - x0) * i) / Math.max(1, nx - 1);
+          const x = gx(i);
           const w = W[k] ?? 0;
           pos[3 * k] = toX(x);
           pos[3 * k + 1] = toY(y);
@@ -352,7 +353,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       }
       const overlay = new T.Group();
       scene.add(overlay);
-      surface.current = { mesh, overlay, nx, ny, W, x0, x1, y0, y1, toX, toY, toZ };
+      surface.current = { mesh, overlay, nx, ny, W, gx, gy, toX, toY, toZ };
 
       // Axes: the box, grid lines on the back panes, tick labels, titles.
       const ax0 = toX(x0);
@@ -493,9 +494,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         const hit = ray.intersectObject(sf.mesh, false)[0];
         clear();
         if (!hit) return setProbe(null);
-        const { nx, ny, W, x0, x1, y0, y1, toX, toY, toZ } = sf;
-        const gx = (i: number) => x0 + ((x1 - x0) * i) / Math.max(1, nx - 1);
-        const gy = (j: number) => y0 + ((y1 - y0) * j) / Math.max(1, ny - 1);
+        const { nx, ny, W, gx, gy, toX, toY, toZ } = sf;
         const face = hit.face as { a: number } | null | undefined;
         const k = face ? face.a : 0;
         const ci = k % nx;
