@@ -433,7 +433,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           scene.add(rim, core);
           const tag =
             r.tone === "count"
-              ? label(T, r.count === undefined ? String(r.n) : `${r.n}·${r.count}`, 17, "#ffffff", "rgba(0,0,0,0.92)")
+              ? label(T, String(r.n), 15, "#ffffff", "rgba(0,0,0,0.92)")
               : label(T, String(r.n), 15, "#111111", "rgba(255,255,255,0.94)");
           tag.position.set(toX(r.n), toY(r.eps) + 0.05, top + 0.08);
           scene.add(tag);
