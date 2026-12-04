@@ -6,6 +6,10 @@
 
 A Tauri desktop app for plotting infinite-product functions over the complex plane and researching new ones. It replaces the Electron app in [divisor-wave](https://github.com/BlueberryMathematics/divisor-wave), and adds a formula lab where Unsloth and Claude agents propose, test and score new formulas, plus a paper library.
 
+![Divisor Wave desktop app: Product of Product Rep. for Sin on the GPU renderer with Green's theorem rings at each integer](docs/img/green-theorem-plot.png)
+
+*The desktop app: Product of Product Rep. for Sin on the WebGPU renderer, with Pole detail and Green's theorem flux rings at each integer (black ring: zeros inside, white: none)*
+
 ![Divisor Wave: Product of Product Rep. for Sin (Normalized, Jet colormap)](https://raw.githubusercontent.com/BlueberryMathematics/divisor-wave/master/assets/divisor-wave-1.png)
 
 *Product of Product Representation for Sin, Normalized, Jet colormap, x∈[2,20], y∈[-5,5]*
