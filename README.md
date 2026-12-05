@@ -18,10 +18,6 @@ A Tauri desktop app for plotting infinite-product functions over the complex pla
 
 *Lab #360, a sum of cos and tan terms over Re [0, 50], with Pole detail and true proportions*
 
-![Divisor Wave: Product of Product Rep. for Sin (Normalized, Jet colormap)](https://raw.githubusercontent.com/BlueberryMathematics/divisor-wave/master/assets/divisor-wave-1.png)
-
-*Product of Product Representation for Sin, Normalized, Jet colormap, x∈[2,20], y∈[-5,5]*
-
 ---
 
 ## Mathematical Background
