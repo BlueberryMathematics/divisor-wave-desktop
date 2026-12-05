@@ -179,3 +179,57 @@
     opacity: 0;
   }
 }
+
+/* KaTeX syntax colouring, from the palette: operators in the accent hue, variables in the second
+   hue, brackets halfway between, numbers in the text color. Add `tex-color` to a formula's container. */
+.tex-color {
+  --tex-op: oklch(0.4 var(--p-c) var(--p-h));
+  --tex-var: oklch(0.42 calc(var(--p-c) * 1.1) var(--p-h2));
+  --tex-num: var(--ink);
+}
+.dark .tex-color {
+  --tex-op: oklch(0.9 calc(var(--p-c) * 0.9) var(--p-h));
+  --tex-var: oklch(0.88 var(--p-c) var(--p-h2));
+}
+.tex-color .katex .mop,
+.tex-color .katex .mbin,
+.tex-color .katex .mrel {
+  color: var(--tex-op);
+}
+.tex-color .katex .mord.mathnormal {
+  color: var(--tex-var);
+}
+.tex-color .katex .mord.mn {
+  color: var(--tex-num);
+}
+.tex-color .katex .mopen,
+.tex-color .katex .mclose {
+  color: color-mix(in oklch, var(--tex-op), var(--tex-var));
+}
+.tex-color .katex .frac-line {
+  border-color: var(--tex-op);
+}
+
+/* Title bar waves (components/titlebar-waves.tsx): each slides one period, then repeats seamlessly. */
+.titlebar-waves {
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+.titlebar-wave {
+  animation: titlebar-wave linear infinite;
+}
+@keyframes titlebar-wave {
+  to {
+    transform: translateX(var(--wave-period));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .titlebar-wave {
+    animation: none;
+  }
+}
+.titlebar-fade {
+  background: linear-gradient(to bottom, var(--surface), transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  mask-image: linear-gradient(to bottom, black 45%, transparent);
+}

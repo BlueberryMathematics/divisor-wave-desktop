@@ -14,6 +14,7 @@ import {
   Sun,
   Trash2,
 } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { type AppearanceTab, type Theme, useSettings } from "@/stores/settings";
 import { FONT_PACKS } from "@/theme/fonts";
 import { accentColor, CUSTOM_PALETTE_ID, findPalette, PALETTES, type Palette } from "@/theme/palettes";
-import { STYLES } from "@/theme/styles";
+import { DEFAULT_GLASS, STYLES } from "@/theme/styles";
 
 const MODES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "Light", icon: Sun },
@@ -269,6 +270,81 @@ function CustomPaletteEditor({ compact }: { compact: boolean }) {
   );
 }
 
+/** How much the palette colors the whole app, in every style. */
+function TintControl() {
+  const tint = useSettings((s) => s.tint);
+  const setTint = useSettings((s) => s.setTint);
+  return (
+    <CustomSlider
+      label="Color strength"
+      value={tint}
+      max={60}
+      format={(v) => `${v}%`}
+      track="linear-gradient(to right, var(--surface-0), var(--accent))"
+      onChange={setTint}
+    />
+  );
+}
+
+/** The Glass material's knobs; shown only while Glass is the style. */
+function GlassControls({ compact }: { compact: boolean }) {
+  const style = useSettings((s) => s.style);
+  const g = useSettings((s) => s.glass);
+  const setGlass = useSettings((s) => s.setGlass);
+  if (style !== "glass") return null;
+  const pct = (v: number) => `${v}%`;
+  const ramp = "linear-gradient(to right, oklch(0.6 0 0 / 0.15), oklch(0.6 0 0 / 0.6))";
+  const changed = JSON.stringify(g) !== JSON.stringify(DEFAULT_GLASS);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">Glass</span>
+        {changed && (
+          <Button variant="ghost" size="sm" onClick={() => setGlass(DEFAULT_GLASS)}>
+            Reset
+          </Button>
+        )}
+      </div>
+      <div className={cn("grid gap-4", !compact && "sm:grid-cols-2")}>
+        <CustomSlider
+          label="Blur"
+          value={g.blur}
+          max={60}
+          format={(v) => `${v}px`}
+          track={ramp}
+          onChange={(blur) => setGlass({ blur })}
+        />
+        <CustomSlider
+          label="Saturation"
+          value={g.saturation}
+          min={100}
+          max={300}
+          format={pct}
+          track="linear-gradient(to right, oklch(0.7 0 0), oklch(0.7 0.18 330), oklch(0.7 0.18 200))"
+          onChange={(saturation) => setGlass({ saturation })}
+        />
+        <CustomSlider
+          label="Opacity"
+          value={g.opacity}
+          min={20}
+          max={200}
+          format={pct}
+          track={ramp}
+          onChange={(opacity) => setGlass({ opacity })}
+        />
+        <CustomSlider
+          label="Edge refraction"
+          value={g.refraction}
+          max={250}
+          format={pct}
+          track="linear-gradient(to right, oklch(1 0 0 / 0), oklch(1 0 0 / 0.9))"
+          onChange={(refraction) => setGlass({ refraction })}
+        />
+      </div>
+    </div>
+  );
+}
+
 function CustomSlider({
   label,
   value,
@@ -417,10 +493,12 @@ export function AppearancePanel({ compact = false }: { compact?: boolean }) {
         </TabsList>
         <ModePicker compact={compact} />
       </div>
-      <TabsPanel value="style">
+      <TabsPanel value="style" className="flex flex-col gap-4">
         <StylePicker compact={compact} />
+        <GlassControls compact={compact} />
       </TabsPanel>
-      <TabsPanel value="colors">
+      <TabsPanel value="colors" className="flex flex-col gap-4">
+        <TintControl />
         <PalettePicker compact={compact} />
       </TabsPanel>
       <TabsPanel value="icons">

@@ -4,16 +4,23 @@ version = "0.1.0"
 description = "Divisor wave math and plotting backend"
 requires-python = ">=3.11"
 dependencies = [
+  "divisor-lab",
   "fastapi>=0.120",
   "matplotlib>=3.11.2",
   "mpmath>=1.4.1",
   "numpy>=2.4.6",
+  "python-multipart>=0.0.34",
   "scipy>=1.17.1",
   "uvicorn>=0.38",
 ]
 
 [project.scripts]
 app-backend = "app_backend.__main__:main"
+lab = "app_backend.lab.cli:main"
+lab-runner = "app_backend.lab.runner:main"
+
+[tool.uv.sources]
+divisor-lab = { git = "https://github.com/BlueberryMathematics/unsloth-skills.git", branch = "main" }
 
 [dependency-groups]
 dev = [
@@ -41,3 +48,7 @@ extend-exclude = [
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Prompt text, kept as the model reads it.
+"src/app_backend/lab/prompts.py" = ["E501"]

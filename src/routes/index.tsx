@@ -1,65 +1,221 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
-import { ImageIcon, Play, RotateCcw, Sparkle } from "@/components/icons";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  ImageIcon,
+  Minus,
+  Play,
+  RotateCcw,
+  Sparkle,
+  Square,
+} from "@/components/icons";
 import { NumberField } from "@/components/number-field";
+import { CustomLatexEditor, FunctionPicker, useLatexValidation } from "@/components/plot/function-picker";
+import { GpuPlot, type GpuPlotHandle } from "@/components/plot/gpu-plot";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { IconButton } from "@/components/ui/icon-button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
+import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
+import { ApiError } from "@/lib/backend";
+import { cn } from "@/lib/utils";
 import {
+  activePreset,
   COLORMAPS,
   type Colormap,
   type FunctionInfo,
+  fetchFlux,
   fitCoefficients,
+  type IntegerFlux,
   gridPoints,
   MAX_POINTS,
   renderPlot,
+  SCALE_CHOICES,
+  saveSnapshot,
+  saveView,
+  scaleChoice,
+  stopRender,
   useApi,
   usePlotImage,
+  VIEW_PRESETS,
+  withScale,
 } from "@/lib/divisor";
+import { fetchGrid, fetchSavedGrid, type Grid } from "@/lib/grid";
+import { selection } from "@/lib/plot-source";
+import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
 import { usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/")({ component: PlotPage });
 
 function PlotPage() {
-  const { params, set, current, setCurrent, reset } = usePlot();
-  const { data: functions, ready } = useApi<FunctionInfo[]>("/api/functions");
+  const { params, picker, set, current, setCurrent, reset } = usePlot();
+  const { data: functions, ready, reload: reloadFunctions } = useApi<FunctionInfo[]>("/api/functions");
   const image = usePlotImage(current);
   const [busy, setBusy] = useState(false);
   const [fitting, setFitting] = useState(false);
+  const [grid, setGrid] = useState<Grid | null>(null);
+  const [saving, setSaving] = useState(false);
+  const gpuRef = useRef<GpuPlotHandle>(null);
+  const gpu = params.renderer === "gpu";
+  // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
+  // render waiting to be filed in the gallery once it's drawn.
+  const [savedCamera, setSavedCamera] = useState<number[] | null>(null);
+  const formulaView = usePlot((s) => s.formulaView);
+  const setFormulaView = usePlot((s) => s.setFormulaView);
+  const fluxOpen = usePlot((s) => s.fluxOpen);
+  const setFluxOpen = usePlot((s) => s.setFluxOpen);
+  const [flux, setFlux] = useState<{ eps: number; rings: IntegerFlux[] } | null>(null);
+  const gridFor = useRef<string | null>(null);
+  const tried = useRef<string | null>(null);
+  const pending = useRef<{ grid: Grid; params: typeof params; at: number } | null>(null);
+
+  // A GPU plot opened from the gallery (or still current from last time): its stored grid, no recompute.
+  useEffect(() => {
+    if (!gpu || !current || tried.current === current) return;
+    tried.current = current;
+    let cancelled = false;
+    fetchSavedGrid(current)
+      .then((g) => {
+        if (cancelled) return;
+        gridFor.current = current;
+        setSavedCamera(usePlot.getState().params.camera ?? null);
+        setGrid(g);
+      })
+      .catch(() => {}); // not a GPU plot: nothing to reopen
+    return () => {
+      cancelled = true;
+      if (gridFor.current !== current) tried.current = null;
+    };
+  }, [gpu, current]);
   const navigate = useNavigate();
 
-  const selected = functions?.find((f) => f.id === params.function);
+  const selected = picker.source === "library" ? functions?.find((f) => f.id === params.function) : undefined;
+  const custom = picker.source === "custom";
+  const { validation, checking, mode } = useLatexValidation(picker.custom, custom);
+  const shown = {
+    library: { title: selected?.name, latex: selected ? selected.latex || selected.term : "" },
+    custom: {
+      title: "Custom formula",
+      // A product term previews with the wrapper it's plotted with.
+      latex:
+        mode === "term"
+          ? String.raw`\left|\prod_{k=2}^{\lfloor x\rfloor}${picker.custom}\right|^{-m}`
+          : picker.custom,
+    },
+    lab: {
+      title: picker.lab ? `Lab #${picker.lab.id}${picker.lab.name ? `: ${picker.lab.name}` : ""}` : undefined,
+      latex: picker.lab?.latex ?? "",
+    },
+  }[picker.source];
+  // Green's theorem at the integers: recomputed when the function, region or disk changes, not the view.
+  const fluxKey = params.green
+    ? JSON.stringify([params.function, params.latex, params.xmin, params.xmax, params.ymin, params.ymax, params.m, params.beta, params.green_eps])
+    : null;
+  useEffect(() => {
+    if (!fluxKey) return setFlux(null);
+    let cancelled = false;
+    const id = setTimeout(() => {
+      fetchFlux(usePlot.getState().params)
+        .then((r) => !cancelled && setFlux(r))
+        .catch((e) => !cancelled && toast.error("Green's theorem failed", { description: String(e) }));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [fluxKey]);
+  const nothing = !selection(picker) || (custom && validation?.ok === false);
   const points = gridPoints(params);
   const tooBig = points > MAX_POINTS;
   const badRange = params.xmax <= params.xmin || params.ymax <= params.ymin;
 
+  const [started, setStarted] = useState<{ at: number; expected: number | null } | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!started) return;
+    const id = setInterval(() => setElapsed((Date.now() - started.at) / 1000), 250);
+    return () => clearInterval(id);
+  }, [started]);
+
   const render = async () => {
+    if (busy || nothing || tooBig || badRange) return;
     setBusy(true);
+    const at = Date.now();
+    setElapsed(0);
+    setStarted({ at, expected: expectedSeconds(params.function, points) });
     try {
-      const plot = await renderPlot(params);
-      setCurrent(plot.id);
+      if (gpu) {
+        const g = await fetchGrid(params);
+        pending.current = { grid: g, params, at };
+        setSavedCamera(null);
+        setGrid(g);
+      } else {
+        const plot = await renderPlot(params);
+        recordRender(params.function, points, (Date.now() - at) / 1000);
+        setCurrent(plot.id);
+      }
     } catch (e) {
-      toast.error("Render failed", { description: String(e) });
+      if (e instanceof ApiError && e.status === 409) toast.info("Render stopped");
+      else toast.error("Render failed", { description: String(e) });
     } finally {
       setBusy(false);
+      setStarted(null);
     }
+  };
+
+  // Every GPU render goes to the gallery as a live plot: thumbnail, grid and camera.
+  const fileRender = async (drawn: Grid) => {
+    const job = pending.current;
+    const view = gpuRef.current;
+    if (!job || job.grid !== drawn || !view) return;
+    pending.current = null;
+    try {
+      const plot = await saveSnapshot(
+        { ...job.params, camera: view.camera() },
+        await view.snapshot(1),
+        drawn.raw,
+      );
+      recordRender(job.params.function, gridPoints(job.params), (Date.now() - job.at) / 1000);
+      gridFor.current = plot.id;
+      tried.current = plot.id;
+      setCurrent(plot.id);
+    } catch (e) {
+      toast.error("Couldn't save the plot to the gallery", { description: String(e) });
+    }
+  };
+
+  // Re-frames the gallery plot at the current camera, with a 2x thumbnail.
+  const saveCurrentView = async () => {
+    const view = gpuRef.current;
+    if (!view || !current || gridFor.current !== current) return;
+    setSaving(true);
+    try {
+      const plot = await saveView(current, await view.snapshot(2), view.camera());
+      toast.success("View saved", { description: plot.title });
+    } catch (e) {
+      toast.error("Couldn't save the view", { description: String(e) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const stop = () => {
+    stopRender().catch((e) => toast.error("Couldn't stop the render", { description: String(e) }));
   };
 
   const fit = async () => {
@@ -81,18 +237,86 @@ function PlotPage() {
 
   return (
     <Page
-      title={selected?.name ?? "Plot"}
-      description={`${params.mode.toUpperCase()} · ${params.normalize ? "normalized" : "raw"} · ${Math.round(points).toLocaleString()} points`}
+      fill
+      title={shown.title ?? "Plot"}
+      description={`${params.mode.toUpperCase()} · ${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
-        <Button onClick={render} disabled={!ready || busy || tooBig || badRange}>
-          {busy ? <Spinner size="sm" /> : <Play />} Render
-        </Button>
+        busy ? (
+          <div className="flex items-center gap-3">
+            <div className="flex w-48 flex-col gap-1">
+              <Progress value={renderProgress(elapsed, started?.expected ?? null)} />
+              <span className="text-xs tabular-nums text-ink-muted">
+                Rendering {Math.round(elapsed)} s
+                {started?.expected ? ` of ~${Math.max(1, Math.round(started.expected))} s` : ""}
+              </span>
+            </div>
+            <Button variant="secondary" onClick={stop}>
+              <Square /> Stop
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            {formulaView === "hidden" && shown.latex.trim() && (
+              <Button variant="secondary" onClick={() => setFormulaView("compact")}>
+                <Eye /> Formula
+              </Button>
+            )}
+            {gpu && grid && (
+              <Button variant="secondary" onClick={saveCurrentView} disabled={saving || !current}>
+                {saving ? <Spinner size="sm" /> : <Download />} Save view
+              </Button>
+            )}
+            <Button onClick={render} disabled={!ready || tooBig || badRange || nothing}>
+              <Play /> Render
+            </Button>
+          </div>
+        )
       }
     >
-      {selected && (selected.latex || selected.term) && (
-        <div className="rounded-surface border bg-surface-raised px-4 py-2 text-ink">
-          <Tex block>{selected.latex || selected.term}</Tex>
+      {(shown.latex || custom) && formulaView !== "hidden" && (
+        <div
+          className={cn(
+            "tex-color relative rounded-surface border bg-surface-raised text-ink",
+            formulaView === "compact"
+              ? "flex items-center gap-1 self-start py-1 pr-10 pl-1 [&_.katex-display]:m-0 [&_.katex]:text-[0.7em]!"
+              : "px-4 py-2",
+          )}
+        >
+          <div className={cn("flex gap-0.5", formulaView === "full" && "absolute top-2 left-2")}>
+            <IconButton
+              size="sm"
+              label={formulaView === "compact" ? "Expand formula" : "Shrink formula to the left"}
+              icon={formulaView === "compact" ? <ChevronRight /> : <ChevronLeft />}
+              onClick={() => setFormulaView(formulaView === "compact" ? "full" : "compact")}
+            />
+            <IconButton
+              size="sm"
+              label="Hide formula (it stays in the sidebar)"
+              icon={<Minus />}
+              onClick={() => setFormulaView("hidden")}
+            />
+          </div>
+          {shown.latex.trim() && (
+            <CopyButton
+              text={shown.latex}
+              label="Copy LaTeX"
+              className={cn("absolute right-2", formulaView === "full" ? "top-2" : "top-1/2 -translate-y-1/2")}
+            />
+          )}
+          {shown.latex.trim() ? (
+            <Tex block>{shown.latex}</Tex>
+          ) : (
+            <p className="py-2 text-sm text-ink-muted">Your formula shows here as you type.</p>
+          )}
         </div>
+      )}
+      {custom && (
+        <CustomLatexEditor
+          validation={validation}
+          checking={checking}
+          onRender={render}
+          onSaved={() => reloadFunctions()}
+        />
       )}
 
       {tooBig && (
@@ -102,8 +326,40 @@ function PlotPage() {
         </Callout>
       )}
 
-      {image ? (
-        <img src={image} alt={selected?.name ?? "Plot"} className="w-full rounded-surface border bg-black" />
+      {gpu && grid ? (
+        <GpuPlot
+          ref={gpuRef}
+          className="min-h-80 flex-1 shrink!"
+          grid={grid}
+          camera={savedCamera}
+          onDrawn={fileRender}
+          view={{
+            mode: params.mode,
+            colormap: params.colormap,
+            height: params.height,
+            lighting: params.lighting,
+            trueAspect: params.true_aspect,
+            lightStrength: params.light_strength,
+            lightAzim: params.light_azim,
+            lightElev: params.light_elev,
+            shine: params.shine,
+            hoverContours: params.hover_contours,
+            rings: flux?.rings.map((r) => ({
+              n: r.n,
+              eps: flux.eps,
+              tone: ringTone(r),
+              count: r.count === null ? undefined : Math.round(r.count),
+            })),
+            elev: params.elev,
+            azim: params.azim,
+          }}
+        />
+      ) : !gpu && image ? (
+        <img
+          src={image}
+          alt={shown.title ?? "Plot"}
+          className="min-h-80 w-full flex-1 shrink! rounded-surface border bg-black object-contain"
+        />
       ) : (
         <EmptyState
           icon={busy ? <Spinner /> : <ImageIcon />}
@@ -119,45 +375,58 @@ function PlotPage() {
         />
       )}
 
+      {flux && flux.rings.length > 0 && (
+        <FluxStrip rings={flux.rings} eps={flux.eps} open={fluxOpen} onOpenChange={setFluxOpen} />
+      )}
+
       <Inspector>
         <InspectorSection title="Function">
-          <Select
-            items={functions?.map((f) => ({ value: f.id, label: `${f.id}. ${f.name}` })) ?? []}
-            value={params.function}
-            onValueChange={(v) => v && set({ function: String(v), m: null, beta: null })}
-          >
-            <SelectTrigger size="sm" className="w-full" />
-            <SelectContent>
-              <SelectGroup>
-                <SelectGroupLabel>Library</SelectGroupLabel>
-                {functions
-                  ?.filter((f) => !f.user)
-                  .map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      {f.id}. {f.name}
-                    </SelectItem>
-                  ))}
-              </SelectGroup>
-              {functions?.some((f) => f.user) && (
-                <SelectGroup>
-                  <SelectGroupLabel>Yours</SelectGroupLabel>
-                  {functions
-                    .filter((f) => f.user)
-                    .map((f) => (
-                      <SelectItem key={f.id} value={f.id}>
-                        {f.id}. {f.name}
-                      </SelectItem>
-                    ))}
-                </SelectGroup>
-              )}
-            </SelectContent>
-          </Select>
-          <Switch size="sm" checked={params.normalize} onCheckedChange={(normalize) => set({ normalize })}>
-            Normalize (divide by Γ)
-          </Switch>
+          {formulaView === "hidden" && shown.latex.trim() && (
+            <div className="tex-color flex items-start gap-1 overflow-x-auto rounded-area border bg-surface-raised p-1 text-ink [&_.katex-display]:m-0 [&_.katex]:text-[0.75em]!">
+              <IconButton
+                size="sm"
+                label="Show the formula above the plot"
+                icon={<Eye />}
+                onClick={() => setFormulaView("compact")}
+              />
+              <Tex block>{shown.latex}</Tex>
+            </div>
+          )}
+          <FunctionPicker functions={functions} />
+          <Field>
+            <FieldLabel>Scale</FieldLabel>
+            <SegmentedControl
+              size="sm"
+              aria-label="Scale"
+              value={scaleChoice(params)}
+              onValueChange={(c) => set(withScale(c))}
+              options={SCALE_CHOICES.map(({ value, label }) => ({ value, label }))}
+            />
+            <p className="text-ink-muted text-xs">
+              {SCALE_CHOICES.find((c) => c.value === scaleChoice(params))?.hint}
+            </p>
+          </Field>
         </InspectorSection>
 
         <InspectorSection title="View">
+          <Field>
+            <FieldLabel>Renderer</FieldLabel>
+            <SegmentedControl
+              size="sm"
+              aria-label="Renderer"
+              value={params.renderer}
+              onValueChange={(renderer) => set({ renderer })}
+              options={[
+                { value: "matplotlib", label: "matplotlib" },
+                { value: "gpu", label: "GPU" },
+              ]}
+            />
+            <p className="text-ink-muted text-xs">
+              {gpu
+                ? "Same grid, drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
+                : "A PNG rendered by the backend."}
+            </p>
+          </Field>
           <SegmentedControl
             size="sm"
             aria-label="Plot mode"
@@ -187,6 +456,18 @@ function PlotPage() {
           </Field>
           {params.mode === "3d" && (
             <>
+              <div className="flex flex-wrap gap-1.5">
+                {VIEW_PRESETS.map((v) => (
+                  <Button
+                    key={v.id}
+                    size="sm"
+                    variant={activePreset(params) === v.id ? "primary" : "secondary"}
+                    onClick={() => set(v.patch)}
+                  >
+                    {v.label}
+                  </Button>
+                ))}
+              </div>
               <SliderRow
                 label="Elevation"
                 value={params.elev}
@@ -201,6 +482,80 @@ function PlotPage() {
                 max={180}
                 onChange={(azim) => set({ azim })}
               />
+              <SliderRow
+                label="Height"
+                value={params.height}
+                min={0.25}
+                max={6}
+                step={0.25}
+                onChange={(height) => set({ height })}
+              />
+              <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
+                Lighting
+              </Switch>
+              {params.lighting && (
+                <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
+                  <SliderRow
+                    label="Brightness"
+                    value={params.light_strength ?? 1}
+                    min={0.2}
+                    max={4}
+                    step={0.1}
+                    onChange={(light_strength) => set({ light_strength })}
+                  />
+                  <SliderRow
+                    label="Direction"
+                    value={params.light_azim ?? 315}
+                    min={0}
+                    max={360}
+                    step={5}
+                    onChange={(light_azim) => set({ light_azim })}
+                  />
+                  <SliderRow
+                    label="Light height"
+                    value={params.light_elev ?? 45}
+                    min={5}
+                    max={90}
+                    step={5}
+                    onChange={(light_elev) => set({ light_elev })}
+                  />
+                  {gpu && (
+                    <SliderRow
+                      label="Shine"
+                      value={params.shine ?? 0.45}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      onChange={(shine) => set({ shine })}
+                    />
+                  )}
+                </div>
+              )}
+              {gpu && (
+                <Switch
+                  size="sm"
+                  checked={params.hover_contours ?? false}
+                  onCheckedChange={(hover_contours) => set({ hover_contours })}
+                >
+                  Hover contours
+                </Switch>
+              )}
+              <Switch
+                size="sm"
+                checked={params.true_aspect ?? false}
+                onCheckedChange={(true_aspect) => set({ true_aspect })}
+              >
+                True proportions
+              </Switch>
+              {scaleChoice(params) !== "gamma" && (
+                <Switch
+                  size="sm"
+                  checked={params.color_by === "gamma"}
+                  onCheckedChange={(on) => set({ color_by: on ? "gamma" : "height" })}
+                >
+                  Color by Γ pattern
+                </Switch>
+              )}
             </>
           )}
         </InspectorSection>
@@ -234,6 +589,34 @@ function PlotPage() {
             step={0.01}
             onChange={(v) => v !== null && v > 0 && set({ resolution: v })}
           />
+          <Switch size="sm" checked={params.adaptive ?? false} onCheckedChange={(adaptive) => set({ adaptive })}>
+            Pole detail
+          </Switch>
+          <p className="text-xs text-ink-muted">
+            Same number of points, packed tighter where the surface bends hardest, so poles come out sharp.
+          </p>
+        </InspectorSection>
+
+        <InspectorSection title="Green's theorem">
+          <Switch size="sm" checked={params.green ?? false} onCheckedChange={(green) => set({ green })}>
+            Flux at each integer
+          </Switch>
+          {params.green && (
+            <>
+              <SliderRow
+                label="Disk radius ε"
+                value={params.green_eps ?? 0.35}
+                min={0.05}
+                max={0.49}
+                step={0.01}
+                onChange={(green_eps) => set({ green_eps })}
+              />
+              <p className="text-xs text-ink-muted">
+                Flux of ln|f| out of a disk around each integer, over 2π. For a surface |g|^−m the count is −flux/m:
+                zeros minus poles of g inside. Black rings have zeros inside, white ones don't.
+              </p>
+            </>
+          )}
         </InspectorSection>
 
         <InspectorSection title="Coefficients">
@@ -251,7 +634,9 @@ function PlotPage() {
               size="sm"
               variant="secondary"
               onClick={fit}
-              disabled={!ready || fitting || selected?.user}
+              disabled={
+                !ready || fitting || nothing || functions?.find((f) => f.id === params.function)?.user
+              }
             >
               {fitting ? <Spinner size="sm" /> : <Sparkle />} Fit
             </Button>
@@ -316,6 +701,69 @@ function SliderRow({
         thumbLabels={[label]}
         onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
       />
+    </div>
+  );
+}
+
+function ringTone(r: IntegerFlux): "zero" | "count" | "bad" {
+  const v = r.count ?? r.flux;
+  if (v === null) return "bad";
+  return Math.abs(v) < 0.5 ? "zero" : "count";
+}
+
+/** One chip per integer, n over its zero count (or raw flux when the surface has no m), in a single
+ * scrolling row that folds down to its header. */
+function FluxStrip({
+  rings,
+  eps,
+  open,
+  onOpenChange,
+}: {
+  rings: IntegerFlux[];
+  eps: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const counts = rings.some((r) => r.count !== null);
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        onClick={() => onOpenChange(!open)}
+        aria-expanded={open}
+        className="flex items-center gap-1.5 self-start text-xs text-ink-muted hover:text-ink"
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        <span className="font-medium">Flux around each integer</span>
+        <span>
+          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"} · black ring: zeros, white: none
+        </span>
+      </button>
+      {open && (
+        <div className="flex gap-1 overflow-x-auto pb-1">
+          {rings.map((r) => {
+            const tone = ringTone(r);
+            const v = counts ? r.count : r.flux;
+            return (
+              <div
+                key={r.n}
+                title={`n = ${r.n}, flux ${r.flux ?? "n/a (zero or pole on the circle)"}`}
+                className={cn(
+                  "flex shrink-0 items-baseline gap-1 rounded-item border px-1.5 py-px font-mono text-[11px] tabular-nums",
+                  // Same code as the rings: filled black = has zeros, white = none. Fixed colors, not the
+                  // theme's, so a chip always matches its ring.
+                  tone === "count" && "border-black bg-black text-white",
+                  tone === "zero" && "border-black/40 bg-white text-black",
+                  tone === "bad" && "text-ink-muted",
+                )}
+              >
+                <span className="font-semibold">{r.n}</span>
+                <span className="opacity-80">{v === null ? "—" : counts ? Math.round(v * 100) / 100 : v.toFixed(3)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

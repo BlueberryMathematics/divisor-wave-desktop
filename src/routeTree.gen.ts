@@ -10,18 +10,34 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ChatRouteImport } from './routes/chat'
 import { Route as FunctionsRouteImport } from './routes/functions'
 import { Route as GalleryRouteImport } from './routes/gallery'
+import { Route as GreenRouteImport } from './routes/green'
 import { Route as JobsRouteImport } from './routes/jobs'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as OverviewRouteImport } from './routes/overview'
 import { Route as PrototypeRouteImport } from './routes/prototype'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TranspileRouteImport } from './routes/transpile'
 import { Route as UiRouteImport } from './routes/ui'
+import { Route as IdentitiesIndexRouteImport } from './routes/identities.index'
+import { Route as IdentitiesIdentityIdRouteImport } from './routes/identities.$identityId'
+import { Route as LabIndexRouteImport } from './routes/lab/index'
+import { Route as LabFormulasRouteImport } from './routes/lab/formulas'
+import { Route as LabOeisRouteImport } from './routes/lab/oeis'
+import { Route as PapersIndexRouteImport } from './routes/papers.index'
+import { Route as PapersPaperIdRouteImport } from './routes/papers.$paperId'
+import { Route as LabRunsRunIdRouteImport } from './routes/lab/runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChatRoute = ChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FunctionsRoute = FunctionsRouteImport.update({
@@ -32,6 +48,11 @@ const FunctionsRoute = FunctionsRouteImport.update({
 const GalleryRoute = GalleryRouteImport.update({
   id: '/gallery',
   path: '/gallery',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GreenRoute = GreenRouteImport.update({
+  id: '/green',
+  path: '/green',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JobsRoute = JobsRouteImport.update({
@@ -59,92 +80,214 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TranspileRoute = TranspileRouteImport.update({
+  id: '/transpile',
+  path: '/transpile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UiRoute = UiRouteImport.update({
   id: '/ui',
   path: '/ui',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IdentitiesIndexRoute = IdentitiesIndexRouteImport.update({
+  id: '/identities/',
+  path: '/identities/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IdentitiesIdentityIdRoute = IdentitiesIdentityIdRouteImport.update({
+  id: '/identities/$identityId',
+  path: '/identities/$identityId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabIndexRoute = LabIndexRouteImport.update({
+  id: '/lab/',
+  path: '/lab/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabFormulasRoute = LabFormulasRouteImport.update({
+  id: '/lab/formulas',
+  path: '/lab/formulas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabOeisRoute = LabOeisRouteImport.update({
+  id: '/lab/oeis',
+  path: '/lab/oeis',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PapersIndexRoute = PapersIndexRouteImport.update({
+  id: '/papers/',
+  path: '/papers/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PapersPaperIdRoute = PapersPaperIdRouteImport.update({
+  id: '/papers/$paperId',
+  path: '/papers/$paperId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LabRunsRunIdRoute = LabRunsRunIdRouteImport.update({
+  id: '/lab/runs/$runId',
+  path: '/lab/runs/$runId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
+  '/identities/$identityId': typeof IdentitiesIdentityIdRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab/oeis': typeof LabOeisRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/identities/': typeof IdentitiesIndexRoute
+  '/lab/': typeof LabIndexRoute
+  '/papers/': typeof PapersIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
+  '/identities/$identityId': typeof IdentitiesIdentityIdRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab/oeis': typeof LabOeisRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/identities': typeof IdentitiesIndexRoute
+  '/lab': typeof LabIndexRoute
+  '/papers': typeof PapersIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/chat': typeof ChatRoute
   '/functions': typeof FunctionsRoute
   '/gallery': typeof GalleryRoute
+  '/green': typeof GreenRoute
   '/jobs': typeof JobsRoute
   '/notes': typeof NotesRoute
   '/overview': typeof OverviewRoute
   '/prototype': typeof PrototypeRoute
   '/settings': typeof SettingsRoute
+  '/transpile': typeof TranspileRoute
   '/ui': typeof UiRoute
+  '/identities/$identityId': typeof IdentitiesIdentityIdRoute
+  '/lab/formulas': typeof LabFormulasRoute
+  '/lab/oeis': typeof LabOeisRoute
+  '/papers/$paperId': typeof PapersPaperIdRoute
+  '/identities/': typeof IdentitiesIndexRoute
+  '/lab/': typeof LabIndexRoute
+  '/papers/': typeof PapersIndexRoute
+  '/lab/runs/$runId': typeof LabRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
+    | '/identities/$identityId'
+    | '/lab/formulas'
+    | '/lab/oeis'
+    | '/papers/$paperId'
+    | '/identities/'
+    | '/lab/'
+    | '/papers/'
+    | '/lab/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
+    | '/identities/$identityId'
+    | '/lab/formulas'
+    | '/lab/oeis'
+    | '/papers/$paperId'
+    | '/identities'
+    | '/lab'
+    | '/papers'
+    | '/lab/runs/$runId'
   id:
     | '__root__'
     | '/'
+    | '/chat'
     | '/functions'
     | '/gallery'
+    | '/green'
     | '/jobs'
     | '/notes'
     | '/overview'
     | '/prototype'
     | '/settings'
+    | '/transpile'
     | '/ui'
+    | '/identities/$identityId'
+    | '/lab/formulas'
+    | '/lab/oeis'
+    | '/papers/$paperId'
+    | '/identities/'
+    | '/lab/'
+    | '/papers/'
+    | '/lab/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ChatRoute: typeof ChatRoute
   FunctionsRoute: typeof FunctionsRoute
   GalleryRoute: typeof GalleryRoute
+  GreenRoute: typeof GreenRoute
   JobsRoute: typeof JobsRoute
   NotesRoute: typeof NotesRoute
   OverviewRoute: typeof OverviewRoute
   PrototypeRoute: typeof PrototypeRoute
   SettingsRoute: typeof SettingsRoute
+  TranspileRoute: typeof TranspileRoute
   UiRoute: typeof UiRoute
+  IdentitiesIdentityIdRoute: typeof IdentitiesIdentityIdRoute
+  LabFormulasRoute: typeof LabFormulasRoute
+  LabOeisRoute: typeof LabOeisRoute
+  PapersPaperIdRoute: typeof PapersPaperIdRoute
+  IdentitiesIndexRoute: typeof IdentitiesIndexRoute
+  LabIndexRoute: typeof LabIndexRoute
+  PapersIndexRoute: typeof PapersIndexRoute
+  LabRunsRunIdRoute: typeof LabRunsRunIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -154,6 +297,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/chat': {
+      id: '/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof ChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/functions': {
@@ -168,6 +318,13 @@ declare module '@tanstack/react-router' {
       path: '/gallery'
       fullPath: '/gallery'
       preLoaderRoute: typeof GalleryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/green': {
+      id: '/green'
+      path: '/green'
+      fullPath: '/green'
+      preLoaderRoute: typeof GreenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/jobs': {
@@ -205,6 +362,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/transpile': {
+      id: '/transpile'
+      path: '/transpile'
+      fullPath: '/transpile'
+      preLoaderRoute: typeof TranspileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/ui': {
       id: '/ui'
       path: '/ui'
@@ -212,19 +376,86 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UiRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/identities/': {
+      id: '/identities/'
+      path: '/identities'
+      fullPath: '/identities/'
+      preLoaderRoute: typeof IdentitiesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/identities/$identityId': {
+      id: '/identities/$identityId'
+      path: '/identities/$identityId'
+      fullPath: '/identities/$identityId'
+      preLoaderRoute: typeof IdentitiesIdentityIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/': {
+      id: '/lab/'
+      path: '/lab'
+      fullPath: '/lab/'
+      preLoaderRoute: typeof LabIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/formulas': {
+      id: '/lab/formulas'
+      path: '/lab/formulas'
+      fullPath: '/lab/formulas'
+      preLoaderRoute: typeof LabFormulasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/oeis': {
+      id: '/lab/oeis'
+      path: '/lab/oeis'
+      fullPath: '/lab/oeis'
+      preLoaderRoute: typeof LabOeisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/papers/': {
+      id: '/papers/'
+      path: '/papers'
+      fullPath: '/papers/'
+      preLoaderRoute: typeof PapersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/papers/$paperId': {
+      id: '/papers/$paperId'
+      path: '/papers/$paperId'
+      fullPath: '/papers/$paperId'
+      preLoaderRoute: typeof PapersPaperIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lab/runs/$runId': {
+      id: '/lab/runs/$runId'
+      path: '/lab/runs/$runId'
+      fullPath: '/lab/runs/$runId'
+      preLoaderRoute: typeof LabRunsRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ChatRoute: ChatRoute,
   FunctionsRoute: FunctionsRoute,
   GalleryRoute: GalleryRoute,
+  GreenRoute: GreenRoute,
   JobsRoute: JobsRoute,
   NotesRoute: NotesRoute,
   OverviewRoute: OverviewRoute,
   PrototypeRoute: PrototypeRoute,
   SettingsRoute: SettingsRoute,
+  TranspileRoute: TranspileRoute,
   UiRoute: UiRoute,
+  IdentitiesIdentityIdRoute: IdentitiesIdentityIdRoute,
+  LabFormulasRoute: LabFormulasRoute,
+  LabOeisRoute: LabOeisRoute,
+  PapersPaperIdRoute: PapersPaperIdRoute,
+  IdentitiesIndexRoute: IdentitiesIndexRoute,
+  LabIndexRoute: LabIndexRoute,
+  PapersIndexRoute: PapersIndexRoute,
+  LabRunsRunIdRoute: LabRunsRunIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

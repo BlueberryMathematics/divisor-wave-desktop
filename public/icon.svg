@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>App icon</title>
   <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="36">
-    <path d="M136 196 256 132l120 64-120 64z" stroke="#38bdf8"/>
-    <path d="m136 256 120 64 120-64" stroke="#a78bfa"/>
-    <path d="m136 316 120 64 120-64" stroke="#f472b6"/>
+  <g fill="none" stroke-linecap="round" stroke-width="20">
+    <path d="M72 256H440" stroke="#ffffff" stroke-opacity="0.18" stroke-width="6"/>
+    <path d="M72 256 Q118 48 164 256 T256 256 T348 256 T440 256" stroke="#fbbf24"/>
+    <path d="M72 256 Q133.333 48 194.667 256 T317.3 256 T440 256" stroke="#f472b6"/>
+    <path d="M72 256 Q164 48 256 256 T440 256" stroke="#38bdf8"/>
+    <path d="M72 256 Q256 48 440 256" stroke="#34d399"/>
   </g>
 </svg>

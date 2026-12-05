@@ -554,6 +554,15 @@ def load_user_functions(functions):
         _USER_IDS.add(_fid)
 
 
+def shape(W, col_normalize=False, power_stretch=1.0):
+    """The optional per-column normalization and power stretch every surface gets last."""
+    if col_normalize:
+        W = _normalize_per_column(W)
+    if power_stretch < 1.0:
+        W = _power_stretch(W, power_stretch)
+    return W
+
+
 # ── Public entry point ─────────────────────────────────────────────────────
 def compute_grid(function_id, normalize, X, Y, m_override=None, beta_override=None,
                  col_normalize=False, power_stretch=1.0):
@@ -584,8 +593,4 @@ def compute_grid(function_id, normalize, X, Y, m_override=None, beta_override=No
         # Scalar parallel fallback via processes (fn 3, 15-18, 30-32)
         W = _parallel_scalar(fid, normalize, X, Y, m_override, beta_override)
 
-    if col_normalize:
-        W = _normalize_per_column(W)
-    if power_stretch < 1.0:
-        W = _power_stretch(W, power_stretch)
-    return W
+    return shape(W, col_normalize, power_stretch)

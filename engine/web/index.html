@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Divisor Wave engine prototype</title>
+<style>
+  body { margin: 0; background: #0b0d12; color: #d7dbe4; font: 13px system-ui, sans-serif; }
+  header { padding: 10px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header b { font-size: 15px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 16px; }
+  figure { margin: 0; background: #11151c; border-radius: 10px; padding: 8px; }
+  figcaption { color: #8a93a6; padding: 4px 2px 8px; }
+  canvas, img { width: 100%; display: block; border-radius: 6px; }
+  #err { color: #f87171; padding: 16px; display: none; }
+  label { display: flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <b>Engine prototype: function 2, Product Rep. for Sin</b>
+  <label>grid <select id="res"><option>120</option><option selected>360</option><option>720</option><option>1440</option></select></label>
+  <label>height <input id="zs" type="range" min="0.5" max="8" step="0.1" value="2.5" /></label>
+  <span id="stats"></span>
+</header>
+<div id="err"></div>
+<div class="row">
+  <figure><figcaption>GPU: WGSL compute, log domain, depth-buffered surface (drag to orbit, wheel to zoom)</figcaption><canvas id="surf" width="900" height="600"></canvas></figure>
+  <figure><figcaption>matplotlib today (same region, Γ normalize)</figcaption><img src="mpl_fn2.png" /></figure>
+  <figure><figcaption>GPU: domain coloring, evaluated per pixel (hue = arg f, bands = ln|f|)</figcaption><canvas id="dom" width="900" height="500"></canvas></figure>
+  <figure><figcaption>What changes</figcaption><div style="padding:8px;line-height:1.6">
+    Every vertex and pixel is evaluated on the GPU from the formula, summing ln|term| and arg term,
+    so nothing overflows and no PNG round trip happens on rotate or zoom.
+    The grid selector re-runs the compute shader; the timing shows compute only.</div></figure>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

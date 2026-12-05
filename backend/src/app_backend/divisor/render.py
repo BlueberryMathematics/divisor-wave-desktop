@@ -1,13 +1,18 @@
 """Renders a function's surface over a region of the complex plane to PNG."""
 
 import io
-from typing import Literal
+import json
+import math
+from typing import Literal, get_args
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LightSource
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
 
+from . import compute
 from .compute import compute_grid
 from .special_functions import Special_Functions
 
@@ -47,16 +52,27 @@ FUNCTION_NAMES: dict[str, str] = {
 }
 
 Colormap = Literal["prism", "jet", "plasma", "viridis", "magma"]
+COLORMAPS = get_args(Colormap)
 
 # Each point is one Python call on the scalar fallback path, so cap the grid size.
 MAX_POINTS = 400_000
 
 
 class PlotRequest(BaseModel):
+    # A library or user id, "custom" (plots `latex`), or "lab:<id>" (a lab formula).
     function: str
+    # Kept on lab plots too, so the gallery shows what was plotted even if the lab row changes.
+    latex: str | None = Field(default=None, max_length=4000)
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
+    # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
+    # (W / Γ(W)) peaks near W ≈ 1.5 and folds large values back to 0.
+    scale: Literal["auto", "log", "soft"] = "auto"
     colormap: Colormap = "viridis"
+    # Which renderer drew it: matplotlib here, or the GPU renderer in the app (saved via /plots/snapshot).
+    renderer: Literal["matplotlib", "gpu"] = "matplotlib"
+    # GPU renderer only: the saved orbit camera, position xyz then target xyz. matplotlib uses elev/azim.
+    camera: list[float] | None = Field(default=None, min_length=6, max_length=6)
     resolution: float = Field(default=0.15, gt=0, le=5)
     xmin: float = 2.0
     xmax: float = 20.0
@@ -68,6 +84,26 @@ class PlotRequest(BaseModel):
     beta: float | None = None
     col_normalize: bool = False
     power_stretch: float = Field(default=1.0, gt=0, le=1)
+    # 3D box height relative to its 5 x 5 floor.
+    height: float = Field(default=1.0, ge=0.25, le=6)
+    # 3D floor in the region's own proportions (a long strip stays long) instead of a square.
+    true_aspect: bool = False
+    # Lighting: brightness multiplier, direction (LightSource azdeg) and height in degrees. shine and
+    # hover_contours are GPU-only and accepted so one params object serves both renderers.
+    light_strength: float = Field(default=1.0, ge=0.1, le=5)
+    light_azim: float = Field(default=315.0, ge=0, le=360)
+    light_elev: float = Field(default=45.0, ge=0, le=90)
+    shine: float = Field(default=0.45, ge=0, le=1)
+    hover_contours: bool = False
+    # Pole detail: same point count, rows and columns respaced to crowd in where the surface bends.
+    adaptive: bool = False
+    # Green's theorem at the integers: disk radius for /api/flux (the toggle itself lives in the app).
+    green: bool = False
+    green_eps: float = Field(default=0.35, ge=0.05, le=0.49)
+    # "gamma" colors a 3D surface by the Γ-normalized values instead of its own height.
+    color_by: Literal["height", "gamma"] = "height"
+    # Shade a 3D surface with a light source, so steep walls read as shapes.
+    lighting: bool = False
 
     @model_validator(mode="after")
     def _check_region(self) -> "PlotRequest":
@@ -79,8 +115,37 @@ class PlotRequest(BaseModel):
         return self
 
 
+SCALE_TAGS = {"log": "[Log scale]", "soft": "[Soft cap W/(1+W)]"}
+
+
+def apply_scale(W: np.ndarray, scale: str) -> np.ndarray:
+    """Monotone rescaling of the raw surface: signed log10(1 + |W|), or W / (1 + |W|) into (-1, 1)."""
+    W = np.asarray(W, dtype=float)
+    if scale == "log":
+        return np.sign(W) * np.log10(1 + np.abs(W))
+    if scale == "soft":
+        return W / (1 + np.abs(W))
+    return W
+
+
+def _log_tick(v: float, _pos: int) -> str:
+    """A tick on the log10(1 + |W|) axis, labelled with the real value it stands for."""
+    if abs(v) < 1e-9:
+        return "0"
+    sign = "-" if v < 0 else ""
+    v = abs(v)
+    return f"{sign}{10**v - 1:.3g}" if v < 3 else f"{sign}$10^{{{v:.3g}}}$"
+
+
+_LOG_TICKS = FuncFormatter(_log_tick)
+
+
+def norm_flag(req: PlotRequest) -> str:
+    return "Y" if req.normalize and req.scale == "auto" else "N"
+
+
 def title_for(req: PlotRequest, name: str) -> str:
-    parts = [name, "[Normalized]" if req.normalize else "[Raw]"]
+    parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
     if any(coeffs):
         parts.append("[" + ", ".join(c for c in coeffs if c) + "]")
@@ -88,16 +153,28 @@ def title_for(req: PlotRequest, name: str) -> str:
         parts.append("+col-norm")
     if req.power_stretch < 1.0:
         parts.append(f"p={req.power_stretch:.2f}")
+    if req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y":
+        parts.append("[Γ colors]")
     return "  ".join(parts)
 
 
-def render_png(req: PlotRequest, name: str) -> bytes:
-    X, Y = np.meshgrid(
-        np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
-    )
-    W = compute_grid(
+def _grid(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, flag: str) -> np.ndarray:
+    if formula is not None:
+        from . import expr
+
+        return expr.compute_grid(
+            formula,
+            flag,
+            X,
+            Y,
+            m=req.m,
+            beta=req.beta,
+            col_normalize=req.col_normalize,
+            power_stretch=req.power_stretch,
+        )
+    return compute_grid(
         req.function,
-        "Y" if req.normalize else "N",
+        flag,
         X,
         Y,
         m_override=req.m,
@@ -105,6 +182,283 @@ def render_png(req: PlotRequest, name: str) -> bytes:
         col_normalize=req.col_normalize,
         power_stretch=req.power_stretch,
     )
+
+
+def surface(req: PlotRequest, name: str, formula: dict | None = None):
+    """The grid both renderers draw: (X, Y, W, G or None, title). `formula` is a spec from expr.custom_spec /
+    lab_spec; without one, `req.function` is a library id."""
+    xs, ys = np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
+    if req.adaptive:
+        xs, ys = adaptive_axes(req, formula, xs, ys)
+    X, Y = np.meshgrid(xs, ys)
+    W = _grid(req, formula, X, Y, norm_flag(req))
+    # Γ pattern: the Γ-normalized surface's colors painted onto this one, so its bands follow the real shape.
+    gamma_colors = req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y"
+    G = _grid(req, formula, X, Y, "Y") if gamma_colors else None
+    W = apply_scale(W, req.scale)
+    # Log already tames poles; capping it would hide exactly the heights the scale is there to show.
+    if req.scale == "log":
+        W, clipped = np.where(np.isfinite(W), W, np.max(W[np.isfinite(W)], initial=0)), None
+    else:
+        W, clipped = clip_spikes(W)
+    title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
+    return X, Y, W, G, title
+
+
+ADAPT_GAIN = 12.0
+
+
+def _respace(coarse: np.ndarray, rough: np.ndarray, n: int) -> np.ndarray:
+    """n points over coarse's span, spaced so each gap holds an equal share of 1 + gain * roughness."""
+    peak = rough.max()
+    dens = 1.0 + ADAPT_GAIN * (rough / peak if peak > 0 else rough)
+    # Widen each bump a little so the sides of a pole get points too, not just its center line.
+    dens = np.convolve(np.pad(dens, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    seg = 0.5 * (dens[1:] + dens[:-1]) * np.diff(coarse)
+    cdf = np.concatenate([[0.0], np.cumsum(seg)])
+    return np.interp(np.linspace(0, cdf[-1], n), cdf, coarse)
+
+
+def adaptive_axes(req: PlotRequest, formula: dict | None, xs: np.ndarray, ys: np.ndarray):
+    """Respaces xs and ys (same lengths, same ends) toward the columns and rows where a coarse pass
+    at twice the step bends hardest. Poles of these products sit on a few lines, so a tensor grid
+    catches them without breaking the mesh into patches."""
+    if len(xs) < 8 or len(ys) < 8:
+        return xs, ys
+    cx = np.append(xs[::2], xs[-1]) if (len(xs) - 1) % 2 else xs[::2]
+    cy = np.append(ys[::2], ys[-1]) if (len(ys) - 1) % 2 else ys[::2]
+    CX, CY = np.meshgrid(cx, cy)
+    W = apply_scale(_grid(req, formula, CX, CY, norm_flag(req)), req.scale)
+    W, _ = clip_spikes(np.where(np.isfinite(W), W, np.nan))
+    span = float(np.ptp(W)) or 1.0
+    W = W / span
+    # Bend per node: |second difference|, plus the slope so a steep wall counts too.
+    def bend(A: np.ndarray, axis: int) -> np.ndarray:
+        d1 = np.abs(np.diff(A, axis=axis))
+        d2 = np.abs(np.diff(A, n=2, axis=axis))
+        pad = [(0, 0)] * 2
+        pad[axis] = (1, 1)
+        d2 = np.pad(d2, pad, mode="edge")
+        pad[axis] = (0, 1)
+        return d2 + 0.5 * np.pad(d1, pad, mode="edge")
+
+    rx = bend(W, 1).max(axis=0)
+    ry = bend(W, 0).max(axis=1)
+    xs2, ys2 = _respace(cx, rx, len(xs)), _respace(cy, ry, len(ys))
+    # Lines through every pole and through the exact peak of the ring around it, so a spike reaches
+    # its true height instead of whatever the nearest sample happened to catch.
+    px, py, rims = pole_lines(req, formula, cx, cy)
+    if len(px):
+        xs2 = np.unique(np.clip(np.concatenate([xs2, px, *rims[0]]), xs[0], xs[-1]))
+        ys2 = np.unique(np.clip(np.concatenate([ys2, py, *rims[1]]), ys[0], ys[-1]))
+    return xs2, ys2
+
+
+MAX_POLES = 80
+
+
+def _eval(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, flag: str) -> np.ndarray:
+    """The surface at arbitrary points, before the whole-grid shaping (column normalize, stretch)."""
+    plain = req.model_copy(update={"col_normalize": False, "power_stretch": 1.0})
+    X, Y = np.broadcast_arrays(np.asarray(X, dtype=float), np.asarray(Y, dtype=float))
+    shape = X.shape
+    X2, Y2 = (X.reshape(1, -1), Y.reshape(1, -1)) if X.ndim != 2 else (X, Y)
+    with np.errstate(all="ignore"):
+        return np.asarray(_grid(plain, formula, X2, Y2, flag), dtype=float).reshape(shape)
+
+
+def pole_lines(req: PlotRequest, formula: dict | None, cx: np.ndarray, cy: np.ndarray):
+    """Poles of the surface (where the raw magnitude blows up) found on the coarse grid and refined,
+    plus, per pole, the offsets along +-x and +-y where the plotted value peaks on its way in.
+
+    Approaching a pole |f| runs continuously up to infinity, so a normalized surface W/Γ(W) passes its
+    maximum on a thin ring around it: the spike's true top. Raw surfaces have no ring; there the line
+    just off the pole carries it to the cap. Returns (px, py, ((x lines), (y lines)))."""
+    hx, hy = float(np.median(np.diff(cx))), float(np.median(np.diff(cy)))
+    CX, CY = np.meshgrid(cx, cy)
+    # Raw magnitude without the 0 that non-finite values become: a pole is where it is largest.
+    raw = _eval(req, formula, CX, CY, "N")
+    L = np.where(np.isfinite(raw) & (raw > 0), np.log(np.where(raw > 0, raw, 1)), -np.inf)
+    L = np.where(raw == 0, np.inf, L)  # 0 here means the power overflowed at the pole itself
+    finite = L[np.isfinite(L)]
+    if finite.size < 16:
+        return np.array([]), np.array([]), ((), ())
+    # Small m makes these poles rise only logarithmically, so the bar is a percentile, not a z-score.
+    thresh = float(np.percentile(finite, 97))
+    P = np.pad(L, 1, constant_values=-np.inf)
+    peak = (L >= thresh) & np.all(
+        [L >= P[1 + di : P.shape[0] - 1 + di, 1 + dj : P.shape[1] - 1 + dj] for di in (-1, 0, 1) for dj in (-1, 0, 1)],
+        axis=0,
+    )
+    j, i = np.nonzero(peak)
+    if not len(i):
+        return np.array([]), np.array([]), ((), ())
+    order = np.argsort(-np.nan_to_num(L[j, i], posinf=1e300))[:MAX_POLES]
+    px, py = cx[i[order]].astype(float), cy[j[order]].astype(float)
+    # Zoom in on each pole: 9 x 9 samples, keep the largest, shrink the box, three times.
+    t = np.linspace(-1, 1, 9)
+    bx, by = hx, hy
+    for _ in range(4):
+        X = px[:, None, None] + bx * t[None, None, :]
+        Y = py[:, None, None] + by * t[None, :, None]
+        X, Y = np.broadcast_arrays(X, Y)
+        R = _eval(req, formula, X.reshape(len(px), -1), Y.reshape(len(px), -1), "N")
+        R = np.where(R == 0, np.inf, np.nan_to_num(R, nan=-np.inf))
+        best = np.argmax(R, axis=1)
+        px, py = X.reshape(len(px), -1)[np.arange(len(px)), best], Y.reshape(len(px), -1)[np.arange(len(px)), best]
+        bx, by = bx / 4, by / 4
+    # Snap to a nearby integer or half-integer when the refined spot is that close: the poles of these
+    # products sit on them, and the zoom above only gets within h/256.
+    for v, h in ((px, hx), (py, hy)):
+        snap = np.round(v * 2) / 2
+        close = np.abs(v - snap) < h / 64
+        v[close] = snap[close]
+
+    flag = norm_flag(req)
+    xlines, ylines = [], []
+    if flag == "Y":
+        # Ring peak along each of the four directions, searched outward then refined by golden section in
+        # log distance. With a small m the ring can sit 1e-24 from the pole; Im offsets that small are
+        # still representable next to y = 0 (Re offsets next to n aren't, and those just stay at the pole).
+        r = np.geomspace(1e-80, 8 * max(hx, hy), 240)
+        phi = (np.sqrt(5) - 1) / 2
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            V = _eval(req, formula, px[:, None] + dx * r, py[:, None] + dy * r, "Y")
+            k = np.clip(np.argmax(np.nan_to_num(V, nan=-np.inf), axis=1), 1, len(r) - 2)
+            a, b = np.log(r[k - 1]), np.log(r[k + 1])
+            for _ in range(40):
+                c, d = b - phi * (b - a), a + phi * (b - a)
+                fc = _eval(req, formula, px + dx * np.exp(c), py + dy * np.exp(c), "Y")
+                fd = _eval(req, formula, px + dx * np.exp(d), py + dy * np.exp(d), "Y")
+                left = np.nan_to_num(fc, nan=-np.inf) >= np.nan_to_num(fd, nan=-np.inf)
+                b, a = np.where(left, d, b), np.where(left, a, c)
+            rr = np.exp((a + b) / 2)
+            (xlines if dx else ylines).append(px + dx * rr if dx else py + dy * rr)
+    else:
+        # Raw: a hair off the pole is already past the cap.
+        for sgn in (1, -1):
+            xlines.append(px + sgn * hx * 1e-3)
+            ylines.append(py + sgn * hy * 1e-3)
+    return px, py, (tuple(xlines), tuple(ylines))
+
+
+def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 360) -> dict:
+    """Green's theorem on the plotted function f at each integer n in the region: the outward flux of
+    grad ln|f| through |z - n| = eps, over 2 pi. Where ln|f| is harmonic (f analytic, nonzero) that is
+    zeros minus poles of f inside the disk, so a surface W = |g|^-m gives -m per zero of g. Uses the raw
+    surface (no Γ normalization, scale, column normalize or power stretch), and a radial central difference for the normal derivative."""
+    eps = req.green_eps
+    lo, hi = math.ceil(max(req.xmin + eps, 1)), math.floor(req.xmax - eps)
+    ns = list(range(lo, hi + 1))[:200] if req.ymin <= -eps and req.ymax >= eps else []
+    if not ns:
+        return {"eps": eps, "rings": []}
+    th = np.linspace(0, 2 * np.pi, samples, endpoint=False)
+    u = np.exp(1j * th)
+    h = 0.04 * eps
+    rows = [n + r * u for n in ns for r in (eps - h, eps + h)]
+    Z = np.array(rows + [np.full(samples, complex(n, 0)) for n in ns])
+    with np.errstate(all="ignore"):
+        # Before column normalize and power stretch: those rescale ln|f| and would scale the count with them.
+        W = np.abs(_eval(req, formula, Z.real, Z.imag, "N"))
+        L = np.log(W)
+    k = len(ns)
+    # For a surface |g|^-m, -flux/m counts g's zeros minus poles. Expression formulas have no such m.
+    m = None
+    if formula is None and req.function in compute._DEFAULTS:
+        m = compute._resolve(req.function, "N", req.m, req.beta)[0]
+    elif formula is not None and formula.get("mode") == "term":
+        from . import expr
+
+        m = req.m if req.m is not None else expr.TERM_DEFAULTS[0]
+    rings = []
+    for i, n in enumerate(ns):
+        inner, outer = L[2 * i], L[2 * i + 1]
+        ok = np.isfinite(inner) & np.isfinite(outer)
+        # Bad samples (a zero or pole on the circle itself) make the number meaningless.
+        f = float(np.mean((outer - inner) / (2 * h)) * eps) if ok.mean() > 0.98 else None
+        c = float(W[2 * k + i][0])
+        count = None if f is None or not m else round(-f / m, 3)
+        rings.append({"n": n, "flux": None if f is None else round(f, 5), "count": count, "center": c if math.isfinite(c) else None})
+    return {"eps": eps, "m": m, "rings": rings}
+
+
+def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    """The grid for the GPU renderer: a little-endian u32 header length, a JSON header, then float32 W
+    (and G after it when present), row-major ny x nx."""
+    X, Y, W, G, title = surface(req, name, formula)
+    W = np.nan_to_num(W.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    ramp = np.linspace(0, 1, 256)
+    luts = {c: (plt.get_cmap(c)(ramp)[:, :3] * 255).round().astype(int).ravel().tolist() for c in COLORMAPS}
+    head = {
+        "nx": int(X.shape[1]),
+        "ny": int(X.shape[0]),
+        "x": [float(X[0, 0]), float(X[0, -1])],
+        "y": [float(Y[0, 0]), float(Y[-1, 0])],
+        "z": [float(W.min()), float(W.max())],
+        "title": title,
+        "gamma": G is not None,
+        "log": req.scale == "log",
+        "luts": luts,
+    }
+    if req.adaptive:
+        head |= {"xs": X[0].astype(float).round(6).tolist(), "ys": Y[:, 0].astype(float).round(6).tolist()}
+    body = W.tobytes()
+    if G is not None:
+        body += np.nan_to_num(G.astype(np.float32)).tobytes()
+    return _pack(head, body)
+
+
+def _pack(head: dict, body: bytes) -> bytes:
+    raw = json.dumps(head).encode()
+    raw += b" " * (-(len(raw) + 4) % 4)  # keep the floats 4-byte aligned
+    return len(raw).to_bytes(4, "little") + raw + body
+
+
+GRID_MAX_STORED = 400_000
+
+
+def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
+    """Checks a grid from `surface_bytes` and strides it down to at most `max_points` for storage.
+    Raises ValueError on anything that isn't one."""
+    if len(blob) < 8:
+        raise ValueError("Grid too short")
+    n = int.from_bytes(blob[:4], "little")
+    if n % 4 or 4 + n > len(blob):
+        raise ValueError("Bad grid header")
+    head = json.loads(blob[4 : 4 + n])
+    nx, ny = int(head["nx"]), int(head["ny"])
+    layers = 2 if head.get("gamma") else 1
+    floats = np.frombuffer(blob, dtype="<f4", offset=4 + n)
+    if nx < 2 or ny < 2 or floats.size != layers * nx * ny:
+        raise ValueError("Grid size doesn't match its header")
+    step = 1
+    while (-(-nx // step)) * (-(-ny // step)) > max_points:
+        step += 1
+    if step == 1:
+        return blob
+    grids = floats.reshape(layers, ny, nx)[:, ::step, ::step]
+    (x0, x1), (y0, y1) = head["x"], head["y"]
+    last_x, last_y = (nx - 1) // step * step, (ny - 1) // step * step
+    head |= {
+        "nx": grids.shape[2],
+        "ny": grids.shape[1],
+        "x": [x0, x0 + (x1 - x0) * last_x / (nx - 1)],
+        "y": [y0, y0 + (y1 - y0) * last_y / (ny - 1)],
+        "z": [float(grids[0].min()), float(grids[0].max())],
+    }
+    if "xs" in head:
+        xs, ys = head["xs"][::step], head["ys"][::step]
+        head |= {"xs": xs, "ys": ys, "x": [xs[0], xs[-1]], "y": [ys[0], ys[-1]]}
+    return _pack(head, np.ascontiguousarray(grids, dtype="<f4").tobytes())
+
+
+def floor_ratio(xspan: float, yspan: float) -> float:
+    """Width over depth of a true-proportion 3D floor, capped so an extreme strip stays drawable."""
+    return float(np.clip(xspan / yspan, 1 / 8, 8)) if yspan > 0 else 1.0
+
+
+def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    X, Y, W, G, title = surface(req, name, formula)
     cmap = plt.get_cmap(req.colormap)
 
     with plt.style.context("dark_background"):
@@ -116,22 +470,66 @@ def render_png(req: PlotRequest, name: str) -> bytes:
             ax.set_aspect("equal", adjustable="box")
             # A colorbar axis exactly as tall as the plot.
             cax = make_axes_locatable(ax).append_axes("right", size="2.5%", pad=0.1)
-            fig.colorbar(mesh, cax=cax, label="Value")
+            bar = fig.colorbar(mesh, cax=cax, label="Value")
+            if req.scale == "log":
+                bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
         else:
-            fig = plt.figure(figsize=(19, 11))
+            r = floor_ratio(req.xmax - req.xmin, req.ymax - req.ymin) if req.true_aspect else 1.0
+            # A long floor shrinks the box to fit its long side; grow the height with it so it still reads.
+            lift = max(1.0, r / 2.5)
+            fig = plt.figure(figsize=(min(32.0, 7 + 6 * r), max(7.0, 11 - 0.6 * r)) if r > 1 else (19, 11))
             ax = fig.add_subplot(111, projection="3d")
             ax.view_init(elev=req.elev, azim=req.azim)
-            ax.set_box_aspect((5, 5, 1))
-            ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
-            ax.set_zlabel("Value")
-        ax.set_xlabel("Real Axis")
+            ax.set_box_aspect((5 * r, 5, req.height * lift), zoom=1.3 if r > 1.5 else 1)
+            if r > 2:
+                ax.yaxis.set_major_locator(MaxNLocator(3))
+                ax.zaxis.set_major_locator(MaxNLocator(4))
+            if G is not None or req.lighting:
+                if G is not None:
+                    rgb = cmap(np.clip(np.nan_to_num(G) / 2.0, 0, 1))[..., :3]
+                else:
+                    lo, hi = float(np.nanmin(W)), float(np.nanmax(W))
+                    rgb = cmap((W - lo) / (hi - lo) if hi > lo else np.zeros_like(W))[..., :3]
+                # Γ-normalized heights span about 0..2, so they need more exaggeration than a log surface.
+                exag = 4.0 if norm_flag(req) == "Y" else 0.3
+                light = LightSource(azdeg=req.light_azim, altdeg=req.light_elev)
+                shaded = light.shade_rgb(rgb, W, blend_mode="soft", vert_exag=exag)
+                # Brightness: above 1 lifts the darks toward white, below 1 darkens, never clipping.
+                shaded = 1 - (1 - np.clip(shaded, 0, 1)) ** req.light_strength
+                ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=shaded, shade=False, linewidth=0)
+            else:
+                ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
+            ax.set_zlabel("Value", labelpad=12)
+            if req.scale == "log":
+                ax.zaxis.set_major_formatter(_LOG_TICKS)
+        ax.set_xlabel("Real Axis", labelpad=14 if req.mode == "3d" else 4)
         ax.set_ylabel("Imaginary Axis")
-        ax.set_title(title_for(req, name))
+        ax.set_title(title)
 
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
         plt.close(fig)
     return buf.getvalue()
+
+
+def clip_spikes(W: np.ndarray) -> tuple[np.ndarray, float | None]:
+    """Caps poles to the typical range, so the height axis and colormap look the same whatever the
+    grid step. A step that lands a sample on a pole otherwise stretches both and flattens the rest.
+
+    The typical range is the 0.5th to 99.5th percentile; values more than half that span outside it
+    are capped. Returns the grid and the upper cap (None when nothing was capped). Non-finite points
+    become the upper cap.
+    """
+    W = np.asarray(W, dtype=float)
+    finite = np.isfinite(W)
+    if not finite.any():
+        return np.zeros_like(W), None
+    lo, hi = (float(v) for v in np.percentile(W[finite], [0.5, 99.5]))
+    pad = 0.5 * (hi - lo) or 0.5 * abs(hi) or 1.0
+    floor, cap = lo - pad, hi + pad
+    if finite.all() and W[finite].min() >= floor and W[finite].max() <= cap:
+        return W, None
+    return np.clip(np.where(finite, W, cap), floor, cap), cap
 
 
 class Coefficients(BaseModel):
@@ -187,3 +585,27 @@ def auto_coefficients(
         samples=len(logs),
         note=f"{len(logs)}/{total} pts · log μ={mu:.3f} σ={sigma:.3f} N̄={n_avg:.0f}",
     )
+
+
+def _main(argv: list[str]) -> None:
+    """`python -m app_backend.divisor.render <request json> <name> <out.png> [user fns [formula]]`."""
+    import json
+
+    req, name, out = PlotRequest.model_validate_json(argv[0]), argv[1], argv[2]
+    if len(argv) > 3:  # the parent's user function library; a fresh process has none loaded
+        from .compute import load_user_functions
+
+        with open(argv[3], encoding="utf-8") as f:
+            load_user_functions(json.load(f))
+    formula = None
+    if len(argv) > 4:
+        with open(argv[4], encoding="utf-8") as f:
+            formula = json.load(f)
+    with open(out, "wb") as f:
+        f.write(render_png(req, name, formula))
+
+
+if __name__ == "__main__":
+    import sys
+
+    _main(sys.argv[1:])

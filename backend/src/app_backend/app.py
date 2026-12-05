@@ -8,10 +8,14 @@ from fastapi.responses import StreamingResponse
 from . import __version__
 from .auth import require_token
 from .divisor_api import divisor_router
+from .identities_api import identities_router
 from .jobs import Job, JobManager, JobRequest
+from .lab_api import lab_router
+from .papers_api import papers_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
 from .settings import Settings
 from .system import SystemInfo, system_info
+from .transpile_api import transpile_router
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -104,5 +108,10 @@ def create_app(settings: Settings) -> FastAPI:
         )
 
     api.include_router(divisor_router(settings))
+    lab, _lab_runs = lab_router(settings)
+    api.include_router(lab)
+    api.include_router(papers_router(settings))
+    api.include_router(transpile_router())
+    api.include_router(identities_router(settings))
     app.include_router(api)
     return app

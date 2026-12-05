@@ -1,179 +1,113 @@
 # Divisor Wave
 
-A starting point for desktop apps built from a Rust shell, a React UI and an optional Python backend.
-Click **Use this template** on GitHub, run one command to rename it, and start building.
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/legacy/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
 
-| layer | stack |
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers (new version, in active development)](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/new/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
+
+A Tauri desktop app for plotting infinite-product functions over the complex plane and researching new ones. It replaces the Electron app in [divisor-wave](https://github.com/BlueberryMathematics/divisor-wave), and adds a formula lab where Unsloth and Claude agents propose, test and score new formulas, plus a paper library.
+
+![Divisor Wave desktop app: Product of Product Rep. for Sin on the GPU renderer with Green's theorem rings at each integer](docs/img/green-theorem-plot.png)
+
+*The desktop app: Product of Product Rep. for Sin on the WebGPU renderer, with Pole detail and Green's theorem flux rings at each integer (black ring: zeros inside, white: none)*
+
+![Divisor Wave desktop app: Lab #784, Q Sec-Gamma-Prime, on the GPU renderer with the Γ scale](docs/img/sec-gamma-prime.png)
+
+*A formula from the lab, Q Sec-Gamma-Prime, picked from the Lab list and drawn on the GPU with the Γ scale*
+
+![Divisor Wave desktop app: Lab #360, a sum of cos and tan terms, with Pole detail on](docs/img/lab-sum-cos-tan.png)
+
+*Lab #360, a sum of cos and tan terms over Re [0, 50], with Pole detail and true proportions*
+
+![Divisor Wave: Product of Product Rep. for Sin (Normalized, Jet colormap)](https://raw.githubusercontent.com/BlueberryMathematics/divisor-wave/master/assets/divisor-wave-1.png)
+
+*Product of Product Representation for Sin, Normalized, Jet colormap, x∈[2,20], y∈[-5,5]*
+
+---
+
+## Mathematical Background
+
+A **divisor wave** of order k is a real-variable function of the form:
+
+$$a_k(x) = \left| \alpha \frac{x}{k} \sin\!\left(\frac{\pi x}{k}\right) \right|$$
+
+where k is an integer greater than 1. Its zeros fall at every integer multiple of k, and its amplitude grows as α(x/k). The product over all k from 2 to x gives **a(z)**:
+
+$$a(z) = \left|\prod_{k=2}^{x} \alpha\frac{x}{k}\sin\!\left(\frac{\pi z}{k}\right)\right|$$
+
+a(z) is zero at both primes and composites, but the shape of each zero differs: at a prime p only a_p vanishes, so the function touches zero in a sharp cusp; at a composite several divisor waves share the zero and pull the function down in a curve.
+
+Substituting the Weierstrass product for sin gives **b(z)**:
+
+$$b(z) = \left|\prod_{k=2}^{x} \frac{\beta x}{k}\left(\pi z \prod_{n=2}^{x}\left(1 - \frac{z^2}{n^2 k^2}\right)\right)\right|$$
+
+The factor $(1 - z^2/n^2k^2)$ is zero only when $z = nk$ with n, k ≥ 2, so **b(p) ≠ 0** at every prime and **b(c) = 0** at every composite: b(z) is a continuous prime indicator. Extending both to the complex plane and composing them with other product representations (Riesz, Viète) is the central object of study.
+
+Surfaces are drawn with the real axis left to right, the imaginary axis front to back, and the magnitude as height.
+
+---
+
+## What's in the app
+
+| page | what it does |
 |---|---|
-| Shell | [Tauri 2](https://tauri.app) (Rust): single-instance, window-state, opener and log plugins |
-| UI | React 19, TypeScript 7, Vite 8, Tailwind CSS 4 |
-| Routing | TanStack Router with file-based routes and code splitting |
-| State | zustand (persisted settings), Dexie on IndexedDB (local data) |
-| Components | [Base UI](https://base-ui.com) for behavior and accessibility, styled with cva + tailwind-merge; lucide icons |
-| Backend (optional) | Python 3.12, FastAPI on uvicorn, managed by [uv](https://docs.astral.sh/uv/) |
-| Quality | Vitest and Testing Library, Biome, clippy and rustfmt, pytest and ruff, GitHub Actions on 3 OSes |
+| **Plot** | 3D and 2D renders with a function picker: **Library** (the 32 built-in functions plus your own), **Custom** (type LaTeX, see it rendered live, plot it), **Lab** (any formula in the lab). Stop button and a progress bar while it renders. |
+| **Functions** | the library and your saved functions |
+| **Lab** | start research runs on this machine or the overnight box, watch rounds live |
+| **Formulas** | every formula in the lab, filtered by origin: generated in the lab, mine, extracted from a paper |
+| **OEIS** | OEIS entries linked to the lab, kept apart from the formulas, with import from oeis.org |
+| **Papers** | PDFs, arXiv and MIT links, my own papers; PDF and TeX viewer, formulas pulled out of a paper into the lab |
+| **Chat** | talk to the lab through Unsloth Studio (tool calls into the lab) or Claude |
 
-## How it fits together
+LaTeX becomes NumPy in two places: `formula_bridge.LatexToNumpy` for single product terms, and the `divisor-lab` package's `mathlab` for whole expressions.
 
-```mermaid
-flowchart LR
-  subgraph Shell["Tauri shell (Rust)"]
-    S[backend.rs supervisor]
-  end
-  subgraph UI["Webview (React)"]
-    R[routes] --> B[lib/backend.ts]
-    R --> D[(Dexie / IndexedDB)]
-  end
-  subgraph Py["Python backend"]
-    F[FastAPI app]
-  end
-  S -- "spawns via uv run,\nrandom port, token in env" --> F
-  S -- "backend://status event\n{url, token}" --> B
-  B -- "HTTP + Bearer token\n(SSE for progress)" --> F
-  S -. "holds stdin: EOF = exit" .-> F
+How the lab, the engines and the overnight machine fit together is in [LAB.md](LAB.md).
+
+---
+
+## Structure
+
+```
+src/                          React UI
+  routes/                     one file per page (plot, lab/, papers, chat, ...)
+  components/plot/            function picker
+  components/lab/  papers/    lab, OEIS and paper views
+src-tauri/                    Rust shell, starts and supervises the Python backend
+backend/src/app_backend/
+  divisor/                    renderer, the 32 special functions, LaTeX to NumPy
+  lab/                        research loop, engines (Unsloth, Claude), lab-repo sync, lab-runner
+  papers.py                   paper library
+scripts/lab-writer.ps1        the overnight box: its own Unsloth Studio, then lab-runner
 ```
 
-- The shell picks a free port, mints a fresh token on every launch, starts the backend with `uv run`,
-  waits for `/api/health`, then sends `{ state: "ready", url, token }` to the UI.
-- Every `/api/*` route requires that token, so other local processes can't use the backend.
-- The backend reads its stdin and shuts down on EOF. It goes away with the app even if the app
-  is force-killed, so there are no orphaned Python processes.
-- Long-running work streams progress as Server-Sent Events, read with `fetch` so it can carry the
-  auth header (`src/lib/sse.ts`). The Jobs page is the worked example.
-- No backend? The app runs without one: delete `backend/` (or use `init-project --no-backend`) and
-  the shell reports `disabled`.
+---
 
-## Start a new project
+## Running
 
-Prerequisites: Node 24+, Rust (stable), [uv](https://docs.astral.sh/uv/) if you keep the backend,
-and the [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your OS.
+**Requirements:** Node 24+, Rust (stable), [uv](https://docs.astral.sh/uv/), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS. The lab needs Unsloth Studio with a model loaded, Claude Code, or both.
 
 ```bash
 npm install
 ```
 
 ```bash
-npm run init-project -- --name "My App" --identifier com.you.myapp
-```
-
-`init-project` renames the npm package, the Cargo crate, the window title, the bundle identifier and
-the app config, regenerates the lockfiles, and then deletes itself. Add `--no-backend` for a
-frontend-only app, `--dry-run` to see what would change, or leave out the flags to be prompted.
-
-```bash
 npm run dev
 ```
 
-## Scripts
+The backend's virtualenv is created by uv on first launch. App data lives in `~/.divisor-wave` (`APP_DATA_DIR` to move it).
 
 | command | does |
 |---|---|
-| `npm run dev` | desktop app with hot reload (starts Vite and the backend for you) |
-| `npm run dev:web` | UI only in a browser at http://localhost:1420, no Tauri APIs |
-| `npm run dev:backend` | backend alone on :8787 with token `dev`, for `dev:web` |
-| `npm run build` | release installers into `src-tauri/target/release/bundle/` |
-| `npm run check` | typecheck, lint and frontend tests |
-| `cargo test` / `cargo clippy` | in `src-tauri/` |
-| `uv run pytest` / `uv run ruff check .` | in `backend/` |
+| `npm run dev` | desktop app with hot reload |
+| `npm run check` | typecheck, lint, frontend tests |
+| `uv run pytest` | backend tests, in `backend/` |
+| `uv run lab-runner` | the headless lab writer, in `backend/` |
 
-## Layout
+The shell, theming and component details from the template are in [docs/DEVELOPING.md](docs/DEVELOPING.md).
 
-```
-src/                     React app
-  routes/                one file per page (TanStack file routes; routeTree.gen.ts is generated)
-  components/ui/         the component library (+ a .demo.tsx for each), styles.ts for shared looks
-  components/gallery/    demo format and the registry behind the /ui page
-  lib/backend.ts         backend status store + authenticated api() / apiFetch()
-  lib/db.ts              Dexie schema
-  lib/sse.ts             streaming SSE reader
-  stores/settings.ts     persisted user settings
-  theme/                 palettes, styles and the token engine (theme.css)
-  app.config.ts          app name and id (set by init-project)
-src-tauri/
-  src/lib.rs             plugins, commands, app lifecycle
-  src/backend.rs         backend supervisor
-  capabilities/          what the webview is allowed to call
-  tauri.conf.json        window, CSP, bundle
-backend/
-  src/app_backend/       FastAPI app, auth, jobs, system info
-  tests/
-```
+---
 
-## Adding things
+The paper lives in [divisor-wave-paper](https://github.com/BlueberryMathematics/divisor-wave-paper).
 
-- **A page:** add `src/routes/reports.tsx` exporting `Route = createFileRoute("/reports")(...)`.
-  The route tree regenerates while `npm run dev` runs. Add it to `NAV` in
-  `src/components/app-shell.tsx`.
-- **A backend endpoint:** add it to the `api` router in `backend/src/app_backend/app.py` (it inherits
-  the token check), then call it with `api<T>("/api/...")` from the UI.
-- **A Rust command:** write a `#[tauri::command]`, register it in `generate_handler!` in `lib.rs`,
-  and call it with `invoke()` from `src/lib/platform.ts`.
-- **A Tauri plugin:** `cargo add` it, `.plugin(...)` it in `lib.rs`, and add its permission to
-  `src-tauri/capabilities/`.
-- **Local data:** add a table to `db.version(N).stores(...)` in `src/lib/db.ts`, bumping the
-  version for each schema change.
-- **A UI component:** put it in `src/components/ui/` and add a `<name>.demo.tsx` next to it that
-  default-exports `defineDemo({...})`. It shows up on the **Components** page (`/ui`, dev builds
-  only) with no registration step. Set `wide: true` on an example that needs the full row. The test suite fails for any component without a demo, and it
-  renders every demo example, so the demos double as smoke tests.
-- **A color theme or a style:** see [Themes](#themes).
-- **A keyboard shortcut:** add it to `SHORTCUTS` in `src/lib/shortcuts.ts` (Mac and
-  Windows/Linux combos) and handle it in `components/shortcuts.tsx`. ⌘/ (Ctrl+/) lists them all. A
-  page opts into ⌘N and ⌘F by tagging an element `data-shortcut="new"` or `"find"`.
-- **A right-hand panel:** render `<Inspector>` from a page (Notes does); the shell shows it and
-  ⌥⌘I (Ctrl+Alt+B) toggles it.
-- **An icon:** import it from `@/components/icons`, never from an icon library directly, so the
-  icon set picked in Settings applies. A new one is a row in `src/components/icons/table.ts`
-  naming its glyph in each set (Lucide, Phosphor, Tabler, Iconoir).
+## License
 
-## Themes
-
-Appearance is three independent settings, picked in **Settings** or from the **Theme** button on
-the Components page, and written onto `<html>` by `src/theme/apply.ts`:
-
-| axis | values | where it lives |
-|---|---|---|
-| color theme | 20 palettes (Blueberry, Mint, Bamboo, ...) plus a Custom one with sliders | `src/theme/palettes.ts` |
-| style | Classic, Glass, Minimal | `data-style` blocks in `src/theme/theme.css`, listed in `src/theme/styles.ts` |
-| mode | light, dark, system | the `.dark` class |
-
-Components only use semantic names: colors (`bg-surface-raised`, `text-ink-muted`, `bg-accent`),
-corners (`rounded-control`, `rounded-field`, `rounded-surface`, `rounded-popup`, `rounded-modal`...),
-depth (`shadow-control`, `shadow-surface`, `shadow-popover`) and the `material`, `scrim` and
-`pop` utilities. Never hard-code `rounded-lg` or a color in a component, or it stops following
-the style.
-
-- **Add a palette:** one entry in `PALETTES`. A hue, a chroma and a second hue are enough; every
-  surface, line and text color is derived from them in OKLCH. `npm test` fails if white text on
-  the accent drops below 4.5:1, so lower `lightL` (or set `inkOnAccent: "dark"` for a bright
-  accent like Lemon) until it passes.
-- **Add a style:** a `[data-style="name"]` block in `theme.css` that overrides the `--r-*`
-  corners, `--sh-*` shadows, `--material-filter` and the `--pop-*` motion variables (plus
-  `:not(.dark)` / `.dark` blocks if it changes surface colors), and an entry in `STYLES`.
-
-Performance rules the styles follow: popups animate only `scale` and `opacity`, and
-`backdrop-filter` is used only on chrome (sidebar, popups, dialogs, toasts, toolbars), never on
-cards or list rows, since every blurred element costs a GPU pass per frame.
-
-## Backend environment
-
-| variable | effect |
-|---|---|
-| `APP_BACKEND=off` | the shell never starts the backend |
-| `APP_BACKEND_DIR` | run the backend from another directory |
-| `APP_UV` | path to `uv` if it isn't on `PATH` or in the usual install spots |
-| `APP_ALLOWED_ORIGINS` | extra CORS origins, comma separated |
-| `VITE_BACKEND=off` | the UI never looks for a backend (`init-project --no-backend` sets this) |
-| `VITE_BACKEND_URL`, `VITE_BACKEND_TOKEN` | where `dev:web` finds the backend |
-
-In release builds the backend source ships as a bundle resource. On first launch `uv` creates its
-virtualenv in the app data directory, which needs `uv` on the user's machine. To ship without that
-requirement, freeze the backend (PyInstaller or Nuitka) and point `resolve_launch` in `backend.rs`
-at the binary.
-
-## Releasing
-
-Bump `version` in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push
-a `v*` tag. `.github/workflows/release.yml` builds macOS (arm64 and x64), Windows and Linux
-installers into a draft GitHub release. Code signing and the updater are left for you to set up
-per project.
+Apache 2.0, see [LICENSE](LICENSE).

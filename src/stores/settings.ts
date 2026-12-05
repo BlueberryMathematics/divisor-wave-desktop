@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import { DEFAULT_ICON_SET, type IconSetId } from "@/components/icons";
 import { DEFAULT_FONT_PACK } from "@/theme/fonts";
 import { DEFAULT_PALETTE, type Palette } from "@/theme/palettes";
-import { DEFAULT_STYLE, type StyleId } from "@/theme/styles";
+import { DEFAULT_GLASS, DEFAULT_STYLE, DEFAULT_TINT, type GlassSettings, type StyleId } from "@/theme/styles";
 
 export type Theme = "light" | "dark" | "system";
 export type AppearanceTab = "style" | "colors" | "icons" | "fonts";
@@ -16,6 +16,8 @@ interface SettingsState {
   customPalette: CustomPalette;
   iconSet: IconSetId;
   fontPack: string;
+  glass: GlassSettings;
+  tint: number;
   appearanceTab: AppearanceTab;
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
@@ -25,6 +27,8 @@ interface SettingsState {
   setCustomPalette: (patch: Partial<CustomPalette>) => void;
   setIconSet: (iconSet: IconSetId) => void;
   setFontPack: (fontPack: string) => void;
+  setGlass: (patch: Partial<GlassSettings>) => void;
+  setTint: (tint: number) => void;
   setAppearanceTab: (tab: AppearanceTab) => void;
   toggleSidebar: () => void;
   toggleInspector: () => void;
@@ -46,6 +50,8 @@ export const useSettings = create<SettingsState>()(
       customPalette: DEFAULT_CUSTOM_PALETTE,
       iconSet: DEFAULT_ICON_SET,
       fontPack: DEFAULT_FONT_PACK,
+      glass: DEFAULT_GLASS,
+      tint: DEFAULT_TINT,
       appearanceTab: "colors",
       sidebarCollapsed: false,
       inspectorOpen: true,
@@ -55,6 +61,8 @@ export const useSettings = create<SettingsState>()(
       setCustomPalette: (patch) => set((s) => ({ customPalette: { ...s.customPalette, ...patch } })),
       setIconSet: (iconSet) => set({ iconSet }),
       setFontPack: (fontPack) => set({ fontPack }),
+      setTint: (tint) => set({ tint }),
+      setGlass: (patch) => set((s) => ({ glass: { ...s.glass, ...patch } })),
       setAppearanceTab: (appearanceTab) => set({ appearanceTab }),
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),

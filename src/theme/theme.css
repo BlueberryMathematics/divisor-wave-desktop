@@ -18,8 +18,8 @@
 @custom-variant glass (&:where([data-style="glass"] *));
 @custom-variant minimal (&:where([data-style="minimal"] *));
 
-/* Window chrome: macOS traffic lights over the page, or our own title bar buttons. */
-@custom-variant mac-chrome (&:where([data-titlebar="overlay"] *));
+/* Window chrome: a title band over the page, holding the macOS traffic lights or our own buttons. */
+@custom-variant band (&:where([data-titlebar] *));
 
 /* ---------- Palette -> colors ---------- */
 
@@ -35,12 +35,16 @@
   --p-on-light: 0.99;
   --p-on-dark: 0.16;
 
-  --surface: oklch(0.985 calc(var(--p-nc) * 0.7) var(--p-h));
-  --surface-raised: oklch(1 calc(var(--p-nc) * 0.25) var(--p-h));
-  --surface-sunken: oklch(0.962 var(--p-nc) var(--p-h));
-  --ink: oklch(0.22 calc(var(--p-nc) * 2.2) var(--p-h));
-  --ink-muted: oklch(0.52 calc(var(--p-nc) * 2) var(--p-h));
-  --line: oklch(0.905 calc(var(--p-nc) * 1.2) var(--p-h));
+  --surface-0: oklch(0.972 calc(var(--p-nc) * 0.7 + 0.016 * var(--p-k)) var(--p-h));
+  --surface-raised-0: oklch(0.993 calc(var(--p-nc) * 0.25 + 0.006 * var(--p-k)) var(--p-h));
+  --surface-sunken-0: oklch(0.945 calc(var(--p-nc) + 0.022 * var(--p-k)) var(--p-h));
+  --ink-0: oklch(0.22 calc(var(--p-nc) * 2.2 + 0.01 * var(--p-k)) var(--p-h));
+  --ink-muted-0: oklch(0.42 calc(var(--p-nc) * 2 + 0.02 * var(--p-k)) var(--p-h));
+  --line: oklch(0.89 calc(var(--p-nc) * 1.2 + 0.025 * var(--p-k)) var(--p-h));
+  --app-bg:
+    radial-gradient(70% 60% at 0% 0%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.93 calc(0.05 * var(--p-k)) var(--p-h))) 0%, transparent 70%),
+    radial-gradient(60% 55% at 100% 100%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.94 calc(0.045 * var(--p-k)) var(--p-h2))) 0%, transparent 70%),
+    var(--surface);
   --accent: oklch(var(--p-l-light) var(--p-c) var(--p-h));
   --accent-ink: oklch(var(--p-on-light) calc(0.01 * var(--p-k)) var(--p-h));
   --good: oklch(0.62 0.15 150);
@@ -49,12 +53,16 @@
 }
 
 .dark {
-  --surface: oklch(0.17 calc(var(--p-nc) * 1.4) var(--p-h));
-  --surface-raised: oklch(0.21 calc(var(--p-nc) * 1.6) var(--p-h));
-  --surface-sunken: oklch(0.145 calc(var(--p-nc) * 1.2) var(--p-h));
-  --ink: oklch(0.95 calc(var(--p-nc) * 0.6) var(--p-h));
-  --ink-muted: oklch(0.68 calc(var(--p-nc) * 1.8) var(--p-h));
-  --line: oklch(0.29 calc(var(--p-nc) * 1.6) var(--p-h));
+  --surface-0: oklch(0.175 calc(var(--p-nc) * 1.4 + 0.022 * var(--p-k)) var(--p-h));
+  --surface-raised-0: oklch(0.215 calc(var(--p-nc) * 1.6 + 0.026 * var(--p-k)) var(--p-h));
+  --surface-sunken-0: oklch(0.15 calc(var(--p-nc) * 1.2 + 0.02 * var(--p-k)) var(--p-h));
+  --ink-0: oklch(0.96 calc(var(--p-nc) * 0.6) var(--p-h));
+  --ink-muted-0: oklch(0.8 calc(var(--p-nc) * 1.8 + 0.02 * var(--p-k)) var(--p-h));
+  --line: oklch(0.3 calc(var(--p-nc) * 1.6 + 0.03 * var(--p-k)) var(--p-h));
+  --app-bg:
+    radial-gradient(70% 60% at 0% 0%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.24 calc(0.06 * var(--p-k)) var(--p-h))) 0%, transparent 70%),
+    radial-gradient(60% 55% at 100% 100%, color-mix(in oklch, var(--accent) var(--tint), oklch(0.22 calc(0.05 * var(--p-k)) var(--p-h2))) 0%, transparent 70%),
+    var(--surface);
   --accent: oklch(var(--p-l-dark) calc(var(--p-c) * 0.85) var(--p-h));
   --accent-ink: oklch(var(--p-on-dark) calc(0.02 * var(--p-k)) var(--p-h));
   --good: oklch(0.72 0.15 150);
@@ -68,15 +76,10 @@
   --icon-c: var(--p-c);
   --icon-bg: oklch(0.985 calc(min(var(--icon-c) * 0.12, 0.02)) var(--p-h));
   --icon-edge: oklch(0 0 0 / 0.1);
-  --icon-top: oklch(0.58 var(--icon-c) var(--p-h));
-  --icon-middle: color-mix(in oklch, var(--icon-top), var(--icon-bottom));
-  --icon-bottom: oklch(0.66 var(--icon-c) var(--p-h2));
 }
 .dark {
   --icon-bg: oklch(0.23 calc(min(var(--icon-c) * 0.35, 0.06)) var(--p-h));
   --icon-edge: oklch(1 0 0 / 0.12);
-  --icon-top: oklch(0.8 var(--icon-c) var(--p-h));
-  --icon-bottom: oklch(0.72 var(--icon-c) var(--p-h2));
 }
 
 /* ---------- Style: Classic (default) ---------- */
@@ -124,7 +127,13 @@
   --r-popup: 1.125rem;
   --r-modal: 1.75rem;
 
-  --material-filter: blur(28px) saturate(1.8);
+  /* One material for every glass surface: tune these and everything follows. */
+  /* Set from Settings (theme/apply.ts); these are the defaults. */
+  --glass-blur: 30px;
+  --glass-saturate: 1.9;
+  --glass-opacity: 1;
+  --glass-edge-k: 1;
+  --material-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-bright));
   --backdrop: oklch(0 0 0 / 0.22);
   --backdrop-filter: blur(6px);
 
@@ -139,47 +148,54 @@
 /* Tints scale by --p-k, so a near-grey palette like Graphite stays grey instead of turning blue. */
 [data-style="glass"]:not(.dark) {
   --rim: oklch(1 0 0 / 0.6);
-  --surface: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / 0.5);
-  --surface-raised: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / 0.6);
-  --surface-sunken: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / 0.42);
+  --glass-bright: 1.04;
+  /* Refraction at the edge: a bright top lip, a faint lower lip, a hairline rim and an inner glow. */
+  --glass-edge:
+    inset 0 1px 0 0 oklch(1 0 0 / calc(0.75 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.3 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.35 * var(--glass-edge-k))),
+    inset 0 0 18px 0 oklch(1 0 0 / calc(0.18 * var(--glass-edge-k)));
+  --surface-0: oklch(0.99 calc(0.006 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-raised-0: oklch(1 calc(0.004 * var(--p-k)) var(--p-h) / min(1, calc(0.6 * var(--glass-opacity))));
+  --surface-sunken-0: oklch(0.97 calc(0.012 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
   --line: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h) / 0.14);
-  --ink-muted: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h));
+  --ink-muted-0: oklch(0.45 calc(0.03 * var(--p-k)) var(--p-h));
 
   --sh-control: inset 0 1px 0 0 oklch(1 0 0 / 0.6), 0 1px 3px 0 oklch(0 0 0 / 0.08);
-  --sh-surface:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.7), 0 10px 30px -14px oklch(0.3 calc(0.05 * var(--p-k)) var(--p-h) / 0.35);
-  --sh-popover:
-    inset 0 1px 0 0 oklch(1 0 0 / 0.7), 0 22px 50px -14px oklch(0.25 calc(0.06 * var(--p-k)) var(--p-h) / 0.4);
+  --sh-surface: 0 10px 30px -14px oklch(0.3 calc(0.05 * var(--p-k)) var(--p-h) / 0.35);
+  --sh-popover: 0 22px 50px -14px oklch(0.25 calc(0.06 * var(--p-k)) var(--p-h) / 0.4);
   --app-bg:
-    radial-gradient(60% 55% at 12% 8%, oklch(0.84 calc(0.11 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
-    radial-gradient(55% 50% at 88% 18%, oklch(0.86 calc(0.1 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
+    radial-gradient(60% 55% at 12% 8%, oklch(0.8 calc(0.16 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
+    radial-gradient(55% 50% at 88% 18%, oklch(0.82 calc(0.15 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
     radial-gradient(
       70% 60% at 55% 105%,
-      oklch(0.88 calc(0.08 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
+      oklch(0.86 calc(0.12 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
       transparent 70%
     ),
-    oklch(0.95 calc(0.02 * var(--p-k)) var(--p-h));
+    color-mix(in oklch, var(--accent) var(--tint), oklch(0.94 calc(0.035 * var(--p-k)) var(--p-h)));
 }
 
 [data-style="glass"].dark {
   --rim: oklch(1 0 0 / 0.16);
-  --surface: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / 0.42);
-  --surface-raised: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / 0.5);
-  --surface-sunken: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / 0.38);
+  --glass-bright: 0.95;
+  --glass-edge:
+    inset 0 1px 0 0 oklch(1 0 0 / calc(0.16 * var(--glass-edge-k))), inset 0 -1px 0 0 oklch(1 0 0 / calc(0.05 * var(--glass-edge-k))), inset 0 0 0 1px oklch(1 0 0 / calc(0.07 * var(--glass-edge-k))),
+    inset 0 0 20px 0 oklch(1 0 0 / calc(0.04 * var(--glass-edge-k)));
+  --surface-0: oklch(0.22 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.42 * var(--glass-opacity))));
+  --surface-raised-0: oklch(0.28 calc(0.022 * var(--p-k)) var(--p-h) / min(1, calc(0.5 * var(--glass-opacity))));
+  --surface-sunken-0: oklch(0.17 calc(0.02 * var(--p-k)) var(--p-h) / min(1, calc(0.38 * var(--glass-opacity))));
   --line: oklch(1 0 0 / 0.1);
 
   --sh-control: inset 0 1px 0 0 oklch(1 0 0 / 0.1), 0 1px 3px 0 oklch(0 0 0 / 0.3);
-  --sh-surface: inset 0 1px 0 0 oklch(1 0 0 / 0.08), 0 12px 34px -14px oklch(0 0 0 / 0.6);
-  --sh-popover: inset 0 1px 0 0 oklch(1 0 0 / 0.1), 0 24px 60px -16px oklch(0 0 0 / 0.7);
+  --sh-surface: 0 12px 34px -14px oklch(0 0 0 / 0.6);
+  --sh-popover: 0 24px 60px -16px oklch(0 0 0 / 0.7);
   --app-bg:
-    radial-gradient(60% 55% at 12% 8%, oklch(0.38 calc(0.12 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
-    radial-gradient(55% 50% at 88% 18%, oklch(0.34 calc(0.11 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
+    radial-gradient(60% 55% at 12% 8%, oklch(0.42 calc(0.16 * var(--p-k)) var(--p-h)) 0%, transparent 70%),
+    radial-gradient(55% 50% at 88% 18%, oklch(0.38 calc(0.15 * var(--p-k)) var(--p-h2)) 0%, transparent 70%),
     radial-gradient(
       70% 60% at 55% 105%,
-      oklch(0.3 calc(0.08 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
+      oklch(0.32 calc(0.12 * var(--p-k)) calc(var(--p-h) + 40)) 0%,
       transparent 70%
     ),
-    oklch(0.15 calc(0.02 * var(--p-k)) var(--p-h));
+    color-mix(in oklch, var(--accent) var(--tint), oklch(0.15 calc(0.03 * var(--p-k)) var(--p-h)));
 }
 
 /* ---------- Style: Minimal ---------- */
@@ -206,19 +222,42 @@
 
 /* Flat surfaces, with the accent quietly tinting wells and hairlines so it isn't just grey. */
 [data-style="minimal"]:not(.dark) {
-  --surface: oklch(0.993 calc(var(--p-nc) * 0.5) var(--p-h));
-  --surface-raised: var(--surface);
-  --surface-sunken: color-mix(in oklch, var(--accent) 6%, oklch(0.98 0.003 var(--p-h)));
+  --surface-0: oklch(0.993 calc(var(--p-nc) * 0.5) var(--p-h));
+  --surface-raised-0: var(--surface-0);
+  --surface-sunken-0: color-mix(in oklch, var(--accent) 6%, oklch(0.98 0.003 var(--p-h)));
   --line: color-mix(in oklch, var(--accent) 16%, oklch(0.93 0.004 var(--p-h)));
   --sh-popover: 0 6px 24px -10px oklch(0.3 calc(0.04 * var(--p-k)) var(--p-h) / 0.22);
 }
 
 [data-style="minimal"].dark {
-  --surface: oklch(0.165 calc(var(--p-nc) * 1.2) var(--p-h));
-  --surface-raised: var(--surface);
-  --surface-sunken: color-mix(in oklch, var(--accent) 9%, oklch(0.19 0.006 var(--p-h)));
+  --surface-0: oklch(0.165 calc(var(--p-nc) * 1.2) var(--p-h));
+  --surface-raised-0: var(--surface-0);
+  --surface-sunken-0: color-mix(in oklch, var(--accent) 9%, oklch(0.19 0.006 var(--p-h)));
   --line: color-mix(in oklch, var(--accent) 22%, oklch(0.27 0.006 var(--p-h)));
   --sh-popover: 0 8px 28px -10px oklch(0 0 0 / 0.6);
+}
+
+/* ---------- Palette tint ----------
+   The palette carries the look; light and dark only shift lightness. Surfaces and text mix in
+   the accent by --tint (Settings > Colors > Color strength, set by apply.ts). Glass mixes half as
+   much so its panels stay see-through. */
+:root {
+  --tint: 35%;
+  --tint-raised: 28%;
+  --tint-sunken: 40%;
+  --tint-ink: 14%;
+  --tint-muted: 30%;
+  --tint-glass: 17%;
+  --surface: color-mix(in oklch, var(--accent) var(--tint), var(--surface-0));
+  --surface-raised: color-mix(in oklch, var(--accent) var(--tint-raised), var(--surface-raised-0));
+  --surface-sunken: color-mix(in oklch, var(--accent) var(--tint-sunken), var(--surface-sunken-0));
+  --ink: color-mix(in oklch, var(--accent) var(--tint-ink), var(--ink-0));
+  --ink-muted: color-mix(in oklch, var(--accent) var(--tint-muted), var(--ink-muted-0));
+}
+[data-style="glass"] {
+  --surface: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-0));
+  --surface-raised: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-raised-0));
+  --surface-sunken: color-mix(in oklch, var(--accent) var(--tint-glass), var(--surface-sunken-0));
 }
 
 /* ---------- Tailwind names for all of the above ---------- */
@@ -290,4 +329,22 @@
     transition-duration: calc(var(--dur-pop) * 0.6);
     transition-timing-function: ease-in;
   }
+}
+
+/* Glass: every surface-colored element is the same material with the same refracting edge, so a
+   card, a field, a list and a panel all read as one kind of glass. */
+[data-style="glass"]
+  :is(.bg-surface, .bg-surface-raised, .bg-surface-sunken, .material, .material-sunken) {
+  -webkit-backdrop-filter: var(--material-filter);
+  backdrop-filter: var(--material-filter);
+  box-shadow:
+    var(--glass-edge), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+    var(--tw-shadow, 0 0 #0000);
+}
+
+/* Opt out for big repeated grids (the gallery): a blur per card made scrolling crawl, and over the
+   smooth app gradient it looks the same without one. */
+[data-style="glass"] .no-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

@@ -34,3 +34,37 @@ export const STYLES: StyleDef[] = [
 
 export type StyleId = StyleDef["id"];
 export const DEFAULT_STYLE: StyleId = "classic";
+
+/** The Glass style's material, adjustable in Settings. Percentages except blur (px). */
+export interface GlassSettings {
+  blur: number;
+  saturation: number;
+  opacity: number;
+  refraction: number;
+}
+
+export const DEFAULT_GLASS: GlassSettings = { blur: 30, saturation: 190, opacity: 100, refraction: 100 };
+
+export function glassVars(g: GlassSettings): Record<string, string> {
+  return {
+    "--glass-blur": `${g.blur}px`,
+    "--glass-saturate": String(g.saturation / 100),
+    "--glass-opacity": String(g.opacity / 100),
+    "--glass-edge-k": String(g.refraction / 100),
+  };
+}
+
+/** How strongly the palette colors surfaces and text, 0 to 60 (%). Applies to every style. */
+export const DEFAULT_TINT = 35;
+
+export function tintVars(t: number): Record<string, string> {
+  const pct = (k: number) => `${Math.min(100, t * k).toFixed(1)}%`;
+  return {
+    "--tint": pct(1),
+    "--tint-raised": pct(0.8),
+    "--tint-sunken": pct(1.15),
+    "--tint-ink": pct(0.4),
+    "--tint-muted": pct(0.85),
+    "--tint-glass": pct(0.5),
+  };
+}

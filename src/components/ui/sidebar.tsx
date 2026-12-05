@@ -23,13 +23,13 @@ export function Sidebar({
           // Glass: a panel floating inside the window, like the macOS sidebar.
           "glass:m-2 glass:h-[calc(100%-1rem)] glass:rounded-surface glass:border glass:border-rim glass:shadow-surface",
           // macOS: the floating panel starts below the traffic lights instead of wrapping them.
-          "mac-chrome:glass:mx-1.5 mac-chrome:glass:mb-1.5 mac-chrome:glass:mt-(--titlebar-h) mac-chrome:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] mac-chrome:glass:rounded-[12px]",
+          "band:glass:mx-1.5 band:glass:mb-1.5 band:glass:mt-(--titlebar-h) band:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] band:glass:rounded-[12px]",
           "minimal:border-r-0 minimal:bg-transparent",
           collapsed
             ? [
                 "w-14 glass:w-15",
                 // macOS: the traffic lights don't fit a rail, so it starts below the title band.
-                "mac-chrome:mt-(--titlebar-h) mac-chrome:h-[calc(100%-var(--titlebar-h))] mac-chrome:border-t mac-chrome:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] mac-chrome:minimal:border-t-0",
+                "band:mt-(--titlebar-h) band:h-[calc(100%-var(--titlebar-h))] band:border-t band:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] band:minimal:border-t-0",
               ]
             : "w-56 glass:w-60 minimal:w-48",
           className,
@@ -50,9 +50,9 @@ export function SidebarHeader({ className, ...props }: ComponentProps<"div">) {
         // The logo sits on the rail's center line in both states, so it never moves sideways.
         "flex h-14 shrink-0 items-center gap-2 px-3.5 select-none glass:px-[15px] [&>*]:pointer-events-none",
         // Room for the traffic lights above the logo.
-        "mac-chrome:h-[calc(3.5rem+var(--titlebar-h))] mac-chrome:pt-(--titlebar-h)",
-        "mac-chrome:glass:h-14 mac-chrome:glass:pt-0",
-        collapsed && "mac-chrome:h-14 mac-chrome:pt-0",
+        "band:h-[calc(3.5rem+var(--titlebar-h))] band:pt-(--titlebar-h)",
+        "band:glass:h-14 band:glass:pt-0",
+        collapsed && "band:h-14 band:pt-0",
         className,
       )}
       {...props}

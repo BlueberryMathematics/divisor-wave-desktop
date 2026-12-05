@@ -38,7 +38,7 @@ export function InspectorHost({ className }: { className?: string }) {
         "material-sunken mt-(--titlebar-h) flex h-[calc(100%-var(--titlebar-h))] w-72 shrink-0 flex-col gap-5 overflow-y-auto border-l p-4",
         "[[data-titlebar]_&]:border-t",
         "glass:m-2 glass:mt-(--titlebar-h) glass:h-[calc(100%-var(--titlebar-h)-0.5rem)] glass:rounded-surface glass:border glass:border-rim glass:shadow-surface",
-        "mac-chrome:glass:mr-1.5 mac-chrome:glass:mb-1.5 mac-chrome:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] mac-chrome:glass:rounded-[12px]",
+        "band:glass:mr-1.5 band:glass:mb-1.5 band:glass:h-[calc(100%-var(--titlebar-h)-0.375rem)] band:glass:rounded-[12px]",
         "minimal:bg-transparent",
         className,
       )}
