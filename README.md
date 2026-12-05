@@ -45,6 +45,8 @@ $$b(z) = \left|\prod_{k=2}^{x} \frac{\beta x}{k}\left(\pi z \prod_{n=2}^{x}\left
 
 Each factor vanishes only at $z = nk$ with n, k ≥ 2. So b(p) ≠ 0 at every prime and b(c) = 0 at every composite, which makes b(z) a continuous prime indicator. The zero at n has order τ(n) − 2, and that order is what the Green's theorem rings count.
 
+<img width="1512" height="894" alt="image" src="https://github.com/user-attachments/assets/92653129-a564-4a8e-948b-db8671c9fd50" />
+
 ---
 
 ## Running
