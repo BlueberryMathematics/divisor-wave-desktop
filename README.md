@@ -45,10 +45,6 @@ $$b(z) = \left|\prod_{k=2}^{x} \frac{\beta x}{k}\left(\pi z \prod_{n=2}^{x}\left
 
 Each factor vanishes only at $z = nk$ with n, k ≥ 2. So b(p) ≠ 0 at every prime and b(c) = 0 at every composite, which makes b(z) a continuous prime indicator. The zero at n has order τ(n) − 2, and that order is what the Green's theorem rings count.
 
-![Divisor Wave: Product of Product Rep. for Sin (Normalized, Jet colormap)](https://raw.githubusercontent.com/BlueberryMathematics/divisor-wave/master/assets/divisor-wave-1.png)
-
-*b(z) normalized, x∈[2,20], y∈[-5,5]. Real axis left to right, imaginary front to back, height is magnitude.*
-
 ---
 
 ## Running
