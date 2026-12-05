@@ -255,11 +255,11 @@ def divisor_router(settings: Settings) -> APIRouter:
         return plots.all()
 
     @api.get("/plots/{plot_id}/image")
-    def plot_image(plot_id: str) -> FileResponse:
-        path = plots.png(plot_id)
+    def plot_image(plot_id: str, thumb: bool = False) -> FileResponse:
+        path = plots.thumb(plot_id) if thumb else plots.png(plot_id)
         if path is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
-        return FileResponse(path, media_type="image/png")
+        return FileResponse(path, media_type="image/webp" if path.suffix == ".webp" else "image/png")
 
     @api.patch("/plots/{plot_id}")
     def update_plot(plot_id: str, meta: PlotMeta) -> Plot:

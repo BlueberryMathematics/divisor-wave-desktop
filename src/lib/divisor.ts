@@ -248,20 +248,22 @@ export function useApi<T>(path: string) {
   }, [path, ready]);
 
   useEffect(reload, [reload]);
-  return { data, error, reload, ready };
+  return { data, error, reload, ready, setData };
 }
 
 /** An object URL for a plot's PNG. Images need the auth header, so they can't be plain `src` URLs. */
-export function usePlotImage(plotId: string | null): string | null {
+export function usePlotImage(plotId: string | null, opts: { thumb?: boolean; enabled?: boolean } = {}): string | null {
+  const { thumb = false, enabled = true } = opts;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!plotId) {
       setUrl(null);
       return;
     }
+    if (!enabled) return;
     let objectUrl: string | null = null;
     let cancelled = false;
-    apiFetch(`/api/plots/${plotId}/image`)
+    apiFetch(`/api/plots/${plotId}/image${thumb ? "?thumb=1" : ""}`)
       .then((res) => res.blob())
       .then((blob) => {
         if (cancelled) return;
@@ -273,6 +275,6 @@ export function usePlotImage(plotId: string | null): string | null {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [plotId]);
+  }, [plotId, thumb, enabled]);
   return url;
 }

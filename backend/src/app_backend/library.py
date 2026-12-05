@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 
 from .divisor.render import PlotRequest
 
+THUMB_PX = 720
+
 
 class Plot(BaseModel):
     id: str
@@ -162,11 +164,29 @@ class PlotStore:
         path = self.root / f"{plot_id}.png"
         return path if plot_id.isalnum() and path.is_file() else None
 
+    def thumb(self, plot_id: str) -> Path | None:
+        """A small WebP of the plot for the gallery, rebuilt when the PNG is newer. Falls back to the PNG."""
+        png = self.png(plot_id)
+        if png is None:
+            return None
+        thumb = self.root / f"{plot_id}.thumb.webp"
+        try:
+            if thumb.is_file() and thumb.stat().st_mtime >= png.stat().st_mtime:
+                return thumb
+            from PIL import Image
+
+            with Image.open(png) as im:
+                im.thumbnail((THUMB_PX, THUMB_PX))
+                im.convert("RGB").save(thumb, "WEBP", quality=82, method=4)
+            return thumb
+        except (OSError, ValueError):
+            return png
+
     def delete(self, plot_id: str) -> bool:
         if not plot_id.isalnum():
             return False
         found = False
-        for suffix in (".png", ".json", ".grid"):
+        for suffix in (".png", ".json", ".grid", ".thumb.webp"):
             path = self.root / f"{plot_id}{suffix}"
             if path.exists():
                 path.unlink()

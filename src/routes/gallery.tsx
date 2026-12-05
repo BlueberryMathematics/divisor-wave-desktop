@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Page } from "@/components/app-shell";
 import { FolderPlus, ImageIcon, Pencil, Plus, RotateCw, Search, Star, Trash2 } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +36,7 @@ const sourceOf = (p: Plot): Exclude<Source, "any"> =>
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 function Gallery() {
-  const { data: plots, reload } = useApi<Plot[]>("/api/plots");
+  const { data: plots, reload, setData: setPlots } = useApi<Plot[]>("/api/plots");
   const { data: collections, reload: reloadCollections } = useApi<Collection[]>("/api/collections");
   const load = usePlot((s) => s.load);
   const current = usePlot((s) => s.current);
@@ -63,21 +63,50 @@ function Gallery() {
     }
   };
 
-  const patch = (plot: Plot, body: { favorite?: boolean; collections?: string[] }) =>
-    run("Couldn't update the plot", () => api(`/api/plots/${plot.id}`, { method: "PATCH", ...json(body) }));
+  // Edits one card in place instead of refetching all plots, so starring stays instant.
+  const replace = useCallback(
+    (id: string, next: Partial<Plot>) =>
+      setPlots((ps) => ps?.map((p) => (p.id === id ? { ...p, ...next } : p)) ?? ps),
+    [setPlots],
+  );
 
-  const open = (plot: Plot) => {
-    load(plot.params, plot.id, plot.title);
-    void navigate({ to: "/" });
-  };
+  const patch = useCallback(
+    async (plot: Plot, body: { favorite?: boolean; collections?: string[] }) => {
+      replace(plot.id, body);
+      try {
+        replace(plot.id, await api<Plot>(`/api/plots/${plot.id}`, { method: "PATCH", ...json(body) }));
+        if (body.collections) reloadCollections();
+      } catch (e) {
+        replace(plot.id, { favorite: plot.favorite, collections: plot.collections });
+        toast.error("Couldn't update the plot", { description: String(e) });
+      }
+    },
+    [replace, reloadCollections],
+  );
 
-  const remove = (plot: Plot) =>
-    run("Couldn't delete the plot", async () => {
-      await api(`/api/plots/${plot.id}`, { method: "DELETE" });
-      if (current === plot.id) setCurrent(null);
-    });
+  const open = useCallback(
+    (plot: Plot) => {
+      load(plot.params, plot.id, plot.title);
+      void navigate({ to: "/" });
+    },
+    [load, navigate],
+  );
 
-  const names = (collections ?? []).map((c) => c.name);
+  const remove = useCallback(
+    async (plot: Plot) => {
+      try {
+        await api(`/api/plots/${plot.id}`, { method: "DELETE" });
+        setPlots((ps) => ps?.filter((p) => p.id !== plot.id) ?? ps);
+        if (current === plot.id) setCurrent(null);
+        reloadCollections();
+      } catch (e) {
+        toast.error("Couldn't delete the plot", { description: String(e) });
+      }
+    },
+    [setPlots, current, setCurrent, reloadCollections],
+  );
+
+  const names = useMemo(() => (collections ?? []).map((c) => c.name), [collections]);
   const favorites = plots?.filter((p) => p.favorite).length ?? 0;
 
   const shown = useMemo(() => {
@@ -247,10 +276,9 @@ function Gallery() {
             key={plot.id}
             plot={plot}
             collections={names}
-            onOpen={() => open(plot)}
-            onDelete={() => void remove(plot)}
-            onFavorite={() => void patch(plot, { favorite: !plot.favorite })}
-            onCollections={(cols) => void patch(plot, { collections: cols })}
+            onOpen={open}
+            onDelete={remove}
+            onPatch={patch}
           />
         ))}
       </div>
@@ -332,27 +360,34 @@ function NamePopover({
   );
 }
 
-function PlotCard({
+const PlotCard = memo(function PlotCard({
   plot,
   collections,
-  onOpen,
-  onDelete,
-  onFavorite,
-  onCollections,
+  onOpen: open,
+  onDelete: remove,
+  onPatch,
 }: {
   plot: Plot;
   collections: string[];
-  onOpen: () => void;
-  onDelete: () => void;
-  onFavorite: () => void;
-  onCollections: (names: string[]) => void;
+  onOpen: (plot: Plot) => void;
+  onDelete: (plot: Plot) => void;
+  onPatch: (plot: Plot, body: { favorite?: boolean; collections?: string[] }) => void;
 }) {
-  const url = usePlotImage(plot.id);
+  const onOpen = () => open(plot);
+  const onDelete = () => remove(plot);
+  const onFavorite = () => onPatch(plot, { favorite: !plot.favorite });
+  const onCollections = (cols: string[]) => onPatch(plot, { collections: cols });
+  const ref = useRef<HTMLElement>(null);
+  const near = useNearViewport(ref);
+  const url = usePlotImage(plot.id, { thumb: true, enabled: near });
   const p = plot.params;
   const mine = plot.collections ?? [];
   const [fresh, setFresh] = useState("");
   return (
-    <figure className="group flex flex-col overflow-hidden rounded-surface border bg-surface-raised">
+    <figure
+      ref={ref}
+      className="group no-backdrop flex flex-col overflow-hidden rounded-surface border bg-surface-raised [contain-intrinsic-size:auto_22rem] [content-visibility:auto]"
+    >
       <div className="relative aspect-[4/3] bg-black">
         <button type="button" onClick={onOpen} className="size-full" aria-label={`Open ${plot.title}`}>
           {url ? <img src={url} alt={plot.title} className="size-full object-contain" /> : <Skeleton className="size-full" />}
@@ -430,4 +465,17 @@ function PlotCard({
       </figcaption>
     </figure>
   );
+});
+
+/** True once the element comes within a screen of the viewport; stays true. */
+function useNearViewport(ref: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const io = new IntersectionObserver(([e]) => e?.isIntersecting && setNear(true), { rootMargin: "100% 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref, near]);
+  return near;
 }

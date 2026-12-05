@@ -170,3 +170,26 @@ def test_favorites_and_collections(client):
     plots = {p["id"]: p for p in client.get("/api/plots", headers=AUTH).json()}
     assert plots[a]["collections"] == ["Poles"] and len(plots) == 2
     assert client.patch("/api/plots/nope", headers=AUTH, json={"favorite": True}).status_code == 404
+
+
+def test_gallery_thumb_is_a_small_webp_and_falls_back_to_the_png(client, tmp_path):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (2000, 1200), (200, 30, 30)).save(buf, "PNG")
+    form = {"params": json.dumps({"function": "2", **SMALL})}
+    plot = client.post(
+        "/api/plots/snapshot", headers=AUTH, data=form, files={"file": ("a.png", buf.getvalue())}
+    ).json()
+    r = client.get(f"/api/plots/{plot['id']}/image?thumb=1", headers=AUTH)
+    assert r.headers["content-type"] == "image/webp"
+    assert max(Image.open(io.BytesIO(r.content)).size) == 720
+    assert (tmp_path / "plots" / f"{plot['id']}.thumb.webp").is_file()
+    client.delete(f"/api/plots/{plot['id']}", headers=AUTH)
+    assert not (tmp_path / "plots" / f"{plot['id']}.thumb.webp").exists()
+
+    fake = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    plot = client.post("/api/plots/snapshot", headers=AUTH, data=form, files={"file": ("a.png", fake)}).json()
+    assert client.get(f"/api/plots/{plot['id']}/image?thumb=1", headers=AUTH).content == fake

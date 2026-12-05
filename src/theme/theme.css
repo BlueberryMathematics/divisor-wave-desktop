@@ -341,3 +341,10 @@
     var(--glass-edge), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
     var(--tw-shadow, 0 0 #0000);
 }
+
+/* Opt out for big repeated grids (the gallery): a blur per card made scrolling crawl, and over the
+   smooth app gradient it looks the same without one. */
+[data-style="glass"] .no-backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

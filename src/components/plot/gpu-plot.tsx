@@ -233,13 +233,20 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           const resize = () => {
             const w = el.clientWidth;
             const h = el.clientHeight || Math.round(w * 0.62);
-            renderer.setSize(w, h);
+            renderer.setSize(w, h, false);
+            renderer.domElement.style.width = "100%";
+            renderer.domElement.style.height = el.clientHeight ? "100%" : `${h}px`;
             if ("aspect" in camera) {
               camera.aspect = w / h;
               camera.updateProjectionMatrix();
             }
           };
-          const ro = new ResizeObserver(resize);
+          // The canvas stretches with CSS while the sidebar animates; the GPU buffer is resized once it settles.
+          let settle: ReturnType<typeof setTimeout> | undefined;
+          const ro = new ResizeObserver(() => {
+            clearTimeout(settle);
+            settle = setTimeout(resize, 150);
+          });
           ro.observe(el);
           resize();
           state.current = { T, renderer, scene, camera, controls };
@@ -254,6 +261,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
           });
           cleanup = () => {
             ro.disconnect();
+            clearTimeout(settle);
             renderer.setAnimationLoop(null);
             controls.dispose();
             renderer.dispose();
