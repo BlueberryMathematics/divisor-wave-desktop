@@ -41,7 +41,11 @@ A **divisor wave** of order k ≥ 2 is $a_k(x) = \left| \alpha \frac{x}{k} \sin\
 
 $$a(z) = \left|\prod_{k=2}^{x} \alpha\frac{x}{k}\sin\!\left(\frac{\pi z}{k}\right)\right|$$
 
-It is zero at primes and composites alike, but at a prime only one wave vanishes, giving a sharp cusp, while at a composite several share the zero and pull the curve down. Swapping in the Weierstrass product for sin gives **b(z)**:
+It is zero at primes and composites alike, but at a prime only one wave vanishes, giving a sharp cusp, while at a composite several share the zero and pull the curve down. The Weierstrass product for sin,
+
+$$\sin\!\left(\frac{\pi z}{k}\right) = \frac{\pi z}{k}\prod_{n=1}^{\infty}\left(1 - \frac{z^2}{n^2 k^2}\right),$$
+
+swapped in for each wave, truncated at x and started at n = 2 (dropping the n = 1 factor, which is what vanishes at z = k), gives **b(z)**:
 
 $$b(z) = \left|\prod_{k=2}^{x} \frac{\beta x}{k}\left(\pi z \prod_{n=2}^{x}\left(1 - \frac{z^2}{n^2 k^2}\right)\right)\right|$$
 
