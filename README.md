@@ -1,6 +1,10 @@
 # Divisor Wave
 
-A desktop app for plotting infinite-product functions over the complex plane and researching new ones. Plot any of the 32 built-in products or your own LaTeX, count the zeros at each integer with Green's theorem, and run a formula lab where Unsloth and Claude agents propose, test and score new formulas.
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/legacy/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
+
+[📄 Divisor Wave Product Analysis of Prime and Composite Numbers (new version, in active development)](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/new/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf)
+
+A desktop app for plotting infinite-product functions over the complex plane and researching new ones. Plot any of the 32 built-in products or your own LaTeX, count the zeros at each integer with Green's theorem, and run a formula lab where Unsloth and Claude agents propose, test and score new formulas. It replaces the Electron app in [divisor-wave](https://github.com/BlueberryMathematics/divisor-wave).
 
 ![Divisor Wave desktop app: Product of Product Rep. for Sin on the GPU renderer with Green's theorem rings at each integer](docs/img/green-theorem-plot.png)
 
@@ -13,8 +17,6 @@ A desktop app for plotting infinite-product functions over the complex plane and
 ![Divisor Wave desktop app: Lab #360, a sum of cos and tan terms, with Pole detail on](docs/img/lab-sum-cos-tan.png)
 
 *Lab #360, a sum of cos and tan terms over Re [0, 50]*
-
-**Papers:** [Divisor Wave Product Analysis of Prime and Composite Numbers](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/legacy/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf) · [new version, in progress](https://github.com/BlueberryMathematics/divisor-wave-paper/blob/main/new/Divisor_Waves_and_their_Connection_to_the_Riemann_Hypothesis.pdf). Replaces the Electron app in [divisor-wave](https://github.com/BlueberryMathematics/divisor-wave).
 
 ---
 
