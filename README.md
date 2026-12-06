@@ -47,6 +47,8 @@ Each factor vanishes only at $z = nk$ with n, k ≥ 2. So b(p) ≠ 0 at every pr
 
 <img width="1512" height="894" alt="image" src="https://github.com/user-attachments/assets/92653129-a564-4a8e-948b-db8671c9fd50" />
 
+<img width="3024" height="1790" alt="image" src="https://github.com/user-attachments/assets/8cb2e78a-dfab-4317-9942-82f9fde51a00" />
+
 ---
 
 ## Running
