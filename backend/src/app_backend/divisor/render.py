@@ -125,7 +125,9 @@ class PlotRequest(BaseModel):
         if self.xmax <= self.xmin or self.ymax <= self.ymin:
             raise ValueError("Each range needs max > min")
         points = (self.xmax - self.xmin) / self.resolution
-        if self.plot_type not in CURVES:
+        if self.plot_type == "cpolar":
+            points *= (self.ymax - self.ymin) / _theta_step(self)
+        elif self.plot_type not in CURVES:
             points *= (self.ymax - self.ymin) / self.resolution
         if points > MAX_POINTS:
             raise ValueError(f"{points:,.0f} grid points; raise the resolution step (max {MAX_POINTS:,})")
@@ -179,9 +181,14 @@ def title_for(req: PlotRequest, name: str) -> str:
     return "  ".join(parts)
 
 
+def _theta_step(req) -> float:
+    """θ step for complex polar: samples on the outer rim sit one resolution step apart, like the plane's."""
+    return req.resolution / max(abs(req.xmax), abs(req.xmin), req.resolution)
+
+
 def disk(req: PlotRequest, name: str, formula: dict | None = None):
     """(R, TH, W, title) for complex polar: the plane sampled on an (r, θ) grid."""
-    R, TH = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, req.resolution))
+    R, TH = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, _theta_step(req)))
     W, title = _shaped(req, name, _grid(req, formula, R * np.cos(TH), R * np.sin(TH), norm_flag(req)))
     return R, TH, W, title
 

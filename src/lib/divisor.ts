@@ -55,7 +55,7 @@ export const PLOT_TYPES: PlotTypeInfo[] = [
     curve: false,
     heightField: false,
     axes: ["r", "θ"],
-    region: { xmin: 0, xmax: 20, ymin: 0, ymax: round(2 * PI), resolution: 0.03 },
+    region: { xmin: 0, xmax: 20, ymin: 0, ymax: round(2 * PI), resolution: 0.15 },
     placeholder: String.raw`\frac{z^2+1}{z-2}  or any function of z`,
   },
   {
@@ -288,7 +288,11 @@ export function gridPoints(
 ): number {
   if (p.resolution <= 0) return Number.POSITIVE_INFINITY;
   const along = Math.max(0, (p.xmax - p.xmin) / p.resolution);
-  return plotTypeInfo(p.plot_type).curve ? along : along * Math.max(0, (p.ymax - p.ymin) / p.resolution);
+  if (plotTypeInfo(p.plot_type).curve) return along;
+  // Complex polar steps θ so rim samples sit one step apart, matching the backend.
+  const reach = Math.max(Math.abs(p.xmax), Math.abs(p.xmin), p.resolution);
+  const across = p.plot_type === "cpolar" ? (p.ymax - p.ymin) * (reach / p.resolution) : (p.ymax - p.ymin) / p.resolution;
+  return along * Math.max(0, across);
 }
 
 /** Files a GPU render in the gallery: the PNG, and with `grid` (the raw `/api/grid` bytes) a live 3D plot. */
