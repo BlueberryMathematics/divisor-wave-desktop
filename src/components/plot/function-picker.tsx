@@ -15,6 +15,7 @@ import {
   type Validation,
   validateLatex,
 } from "@/lib/divisor";
+import { examplesFor } from "@/lib/examples";
 import {
   fetchLabFormula,
   fetchLabFormulas,
@@ -207,15 +208,28 @@ function SearchField({
 function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
   const library = usePlot((s) => s.picker.library);
   const pick = usePlot((s) => s.pick);
+  const setParams = usePlot((s) => s.set);
+  const plotType = usePlot((s) => s.params.plot_type);
   const [q, setQ] = useState("");
   const listId = useId();
+  // Other plot types list their own examples first; the library's functions are terms in z.
+  const examples = useMemo(() => examplesFor(plotType ?? "complex"), [plotType]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return (functions ?? [])
+    const ex = examples
+      .filter((e) => !needle || `${e.name} ${e.latex}`.toLowerCase().includes(needle))
+      .map((e) => ({ key: `ex:${e.id}`, lead: "ex", label: e.name, trail: "example" }));
+    const fns = (functions ?? [])
       .filter((f) => !needle || `${f.id} ${f.name} ${f.term}`.toLowerCase().includes(needle))
       .map((f) => ({ key: f.id, lead: f.id, label: f.name, trail: f.user ? "yours" : undefined }));
-  }, [functions, q]);
-  const onPick = (id: string) => pick({ source: "library", library: id });
+    return [...ex, ...fns];
+  }, [functions, examples, q]);
+  const onPick = (id: string) => {
+    const ex = id.startsWith("ex:") && examples.find((e) => `ex:${e.id}` === id);
+    if (!ex) return pick({ source: "library", library: id });
+    setParams(plotTypeInfo(ex.plot_type).region);
+    pick({ source: "custom", custom: ex.latex });
+  };
   const nav = useListNav(rows, onPick, library);
   return (
     <>
