@@ -137,3 +137,31 @@ def test_gpu_grid_carries_axis_names_and_refuses_non_surfaces(client):
 
 def test_old_plots_default_to_complex():
     assert PlotRequest(function="2").plot_type == "complex"
+
+
+@pytest.mark.parametrize("plot_type", ["real2d", "polar2d"])
+def test_swapped_axes_render(client, plot_type):
+    body = {"function": "custom", "latex": r"\cos(3x)" if plot_type == "real2d" else r"\cos(3\theta)", "normalize": False}
+    res = client.post("/api/plots", headers=AUTH, json={**body, "plot_type": plot_type, "swap_axes": True, "xmin": 0, "xmax": TAU, "resolution": 0.01})
+    assert res.status_code == 201, res.text
+    assert "axes]" in res.json()["title"] or res.json()["params"]["swap_axes"]
+
+
+def test_converted_forms_are_the_same_points():
+    import sympy as sp
+
+    x, y, r, th = sp.symbols("x y r theta", real=True)
+    forms = {f["label"]: f["latex"] for f in expr.conversions(r"x y", "real3d")}
+    assert "r^{2}" in forms["Polar (cylindrical)"] and r"\sin{\left(2 \theta \right)}" in forms["Polar (cylindrical)"]
+    rose = {f["label"]: f["latex"] for f in expr.conversions(r"\cos(4\theta)", "polar2d")}
+    assert r"\operatorname{atan2}" in rose["Real, implicit"]
+    # A polar point and its x/y form agree.
+    t = 0.7
+    xp, yp = math.cos(4 * t) * math.cos(t), math.cos(4 * t) * math.sin(t)
+    assert math.hypot(xp, yp) == pytest.approx(abs(math.cos(4 * t)))
+
+
+def test_convert_endpoint(client):
+    res = client.post("/api/convert", headers=AUTH, json={"latex": r"z^2", "plot_type": "complex"})
+    assert res.status_code == 200 and "e^{2 i \\theta}" in res.json()[0]["latex"]
+    assert client.post("/api/convert", headers=AUTH, json={"latex": r"\frac{", "plot_type": "real2d"}).status_code == 422

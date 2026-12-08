@@ -101,6 +101,14 @@ def divisor_router(settings: Settings) -> APIRouter:
         ok, message = ltn.validate(req.latex)
         return Validation(ok=ok, message=message, code=ltn.compile_term(req.latex) if ok else "")
 
+    @api.post("/convert")
+    def convert(req: LatexIn) -> list[dict]:
+        """The formula written in the other coordinate system (polar <-> real)."""
+        try:
+            return expr.conversions(req.latex, req.plot_type)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+
     @api.get("/user-functions")
     def list_user_functions() -> list[UserFunction]:
         return user_fns.all()

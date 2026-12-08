@@ -100,6 +100,8 @@ export const plotTypeInfo = (t: PlotType | undefined) =>
 export interface PlotParams {
   /** Absent on plots saved before plot types: those are all "complex". */
   plot_type?: PlotType;
+  /** Curves only: r = f(θ) drawn on x/y axes, or y = f(x) on polar axes. */
+  swap_axes?: boolean;
   /** A library or user id, "custom" (plots `latex`), or "lab:<id>". */
   function: string;
   latex: string | null;
@@ -319,6 +321,13 @@ export const fitCoefficients = (p: PlotParams) =>
   });
 
 /** `expr` also accepts whole expressions in z, not just product terms in k. */
+/** The formula in the other coordinate system, as LaTeX forms to show. */
+export const convertLatex = (latex: string, plot_type: PlotType) =>
+  api<{ label: string; latex: string }[]>("/api/convert", {
+    method: "POST",
+    body: JSON.stringify({ latex, plot_type }),
+  });
+
 export const validateLatex = (latex: string, expr = false, plot_type: PlotType = "complex") =>
   api<Validation>("/api/functions/validate", {
     method: "POST",

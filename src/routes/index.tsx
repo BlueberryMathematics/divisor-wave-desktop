@@ -43,6 +43,7 @@ import {
   fitCoefficients,
   type IntegerFlux,
   gridPoints,
+  convertLatex,
   MAX_POINTS,
   PLOT_TYPES,
   type PlotType,
@@ -426,6 +427,19 @@ function PlotPage() {
           <p className="text-ink-muted text-xs">{info.hint}</p>
         </InspectorSection>
 
+        <InspectorSection title="Convert">
+          {info.curve && (
+            <Switch
+              size="sm"
+              checked={params.swap_axes ?? false}
+              onCheckedChange={(swap_axes) => set({ swap_axes })}
+            >
+              {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
+            </Switch>
+          )}
+          <Conversions latex={shown.latex} plotType={info.value} />
+        </InspectorSection>
+
         <InspectorSection title="Function">
           {formulaView === "hidden" && shown.latex.trim() && (
             <div className="tex-color flex items-start gap-1 overflow-x-auto rounded-area border bg-surface-raised p-1 text-ink [&_.katex-display]:m-0 [&_.katex]:text-[0.75em]!">
@@ -743,6 +757,44 @@ function PlotPage() {
         </Button>
       </Inspector>
     </Page>
+  );
+}
+
+/** The current formula written in the other coordinate system, refetched as it changes. */
+function Conversions({ latex, plotType }: { latex: string; plotType: PlotType }) {
+  const [forms, setForms] = useState<{ label: string; latex: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!latex.trim()) return setForms(null);
+    let stale = false;
+    const id = setTimeout(() => {
+      convertLatex(latex, plotType).then(
+        (f) => !stale && (setForms(f), setError(null)),
+        (e) => !stale && (setForms(null), setError(String(e))),
+      );
+    }, 300);
+    return () => {
+      stale = true;
+      clearTimeout(id);
+    };
+  }, [latex, plotType]);
+  if (error) return <p className="text-xs text-ink-muted">Can't convert this formula: {error}</p>;
+  if (!forms) return <p className="text-xs text-ink-muted">Pick or type a formula to see it converted.</p>;
+  return (
+    <div className="flex flex-col gap-2">
+      {forms.map((f) => (
+        <div
+          key={f.label}
+          className="tex-color relative rounded-area border bg-surface-raised p-2 pr-8 text-ink"
+        >
+          <p className="text-xs text-ink-muted">{f.label}</p>
+          <div className="overflow-x-auto [&_.katex-display]:my-1 [&_.katex]:text-[0.75em]!">
+            <Tex block>{f.latex}</Tex>
+          </div>
+          <CopyButton text={f.latex} label="Copy LaTeX" className="absolute top-1.5 right-1.5" />
+        </div>
+      ))}
+    </div>
   );
 }
 

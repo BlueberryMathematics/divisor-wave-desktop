@@ -151,3 +151,44 @@ def fit(spec, xmin, xmax, ymin, ymax, n=15) -> tuple[float, float, int] | None:
     m = float(np.clip(1 / sigma, 1e-4, 2.0))
     beta = float(np.clip(np.exp(float(np.mean(logs)) / n_avg), 1e-4, 2.0))
     return m, beta, int(ok.sum())
+
+
+def conversions(latex: str, plot_type: str) -> list[dict]:
+    """The formula in the other coordinate system: [{label, latex}]. Raises ValueError if it doesn't parse."""
+    import mathlab
+    import sympy as sp
+
+    try:
+        e = mathlab.latex_to_sympy(angle_vars(latex, plot_type))
+    except Exception as exc:  # noqa: BLE001 - parser errors become a message
+        raise ValueError(f"{type(exc).__name__}: {exc}") from exc
+    x, y, z = mathlab.X, mathlab.Y, mathlab.Z
+    r, th, ph = sp.Symbol("r", positive=True), sp.Symbol("theta", real=True), sp.Symbol("phi", real=True)
+    X, Y, Zc = sp.Symbol("x", real=True), sp.Symbol("y", real=True), sp.Symbol("z", real=True)
+    rho = sp.sqrt(X**2 + Y**2)
+    def tex(v) -> str:
+        return sp.latex(v, inv_trig_style="full").replace(r"\operatorname{atan}_{2}", r"\operatorname{atan2}")
+    if plot_type == "real2d":
+        g = e.subs({z: x, y: 0})
+        return [
+            {"label": "Polar, implicit", "latex": f"r\\sin\\theta = {tex(g.subs(x, r * sp.cos(th)))}"},
+            {"label": "Polar, per point", "latex": f"r = {tex(sp.sqrt(x**2 + g**2))},\\quad \\theta = {tex(sp.atan2(g, x))}"},
+        ]
+    if plot_type == "polar2d":
+        f = e.subs({z: th, x: th, y: 0})
+        return [
+            {"label": "Real, parametric", "latex": f"x = {tex(f * sp.cos(th))},\\quad y = {tex(f * sp.sin(th))}"},
+            {"label": "Real, implicit", "latex": f"{tex(rho)} = {tex(f.subs(th, sp.atan2(Y, X)))}"},
+        ]
+    if plot_type == "real3d":
+        sub = {x: r * sp.cos(th), y: r * sp.sin(th), z: r * sp.cos(th) + sp.I * r * sp.sin(th)}
+        return [{"label": "Polar (cylindrical)", "latex": f"z = {tex(sp.simplify(e.subs(sub)))}"}]
+    if plot_type == "polar3d":
+        f = e.subs({x: th, y: ph, z: th + sp.I * ph})
+        R = sp.sqrt(X**2 + Y**2 + Zc**2)
+        return [
+            {"label": "Real, parametric", "latex": f"(x, y, z) = {tex(sp.Tuple(f * sp.sin(th) * sp.cos(ph), f * sp.sin(th) * sp.sin(ph), f * sp.cos(th)))}"},
+            {"label": "Real, implicit", "latex": f"{tex(R)} = {tex(f.subs({th: sp.acos(Zc / R), ph: sp.atan2(Y, X)}, simultaneous=True))}"},
+        ]
+    sub = {z: r * sp.exp(sp.I * th), x: r * sp.cos(th), y: r * sp.sin(th)}
+    return [{"label": "Polar, z = re^{iθ}", "latex": f"f = {tex(e.subs(sub, simultaneous=True))}"}]

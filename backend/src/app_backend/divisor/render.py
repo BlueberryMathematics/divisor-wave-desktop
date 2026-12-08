@@ -74,6 +74,8 @@ class PlotRequest(BaseModel):
     # Kept on lab plots too, so the gallery shows what was plotted even if the lab row changes.
     latex: str | None = Field(default=None, max_length=4000)
     plot_type: PlotType = "complex"
+    # Curves only: draw r = f(θ) on x/y axes, or y = f(x) on polar axes. Same points, other grid.
+    swap_axes: bool = False
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
     # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
@@ -161,6 +163,8 @@ def title_for(req: PlotRequest, name: str) -> str:
     parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
     if req.plot_type in TYPE_TAGS:
         parts.insert(1, TYPE_TAGS[req.plot_type])
+    if req.swap_axes and req.plot_type in CURVES:
+        parts.insert(2, "[on polar axes]" if req.plot_type == "real2d" else "[on x/y axes]")
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
     if any(coeffs):
         parts.append("[" + ", ".join(c for c in coeffs if c) + "]")
@@ -532,7 +536,22 @@ def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -
     t, W, title = curve(req, name, formula)
     cmap = plt.get_cmap(req.colormap)
     with plt.style.context("dark_background"):
-        if req.plot_type == "polar2d":
+        polar_axes = (req.plot_type == "polar2d") != req.swap_axes
+        if req.plot_type == "real2d" and req.swap_axes:
+            # The points (x, f(x)) in polar coordinates.
+            t, W = np.arctan2(W, t), np.hypot(t, W)
+        elif req.plot_type == "polar2d" and req.swap_axes:
+            fig, ax = plt.subplots(figsize=(10, 9))
+            lc = _colored_line(ax, W * np.cos(t), W * np.sin(t), W, cmap)
+            ax.autoscale()
+            ax.set_aspect("equal", adjustable="datalim")
+            ax.grid(alpha=0.2)
+            ax.set_xlabel("x = r cos θ")
+            ax.set_ylabel("y = r sin θ")
+            _colorbar(fig, ax, lc, req, "r", pad=0.02, shrink=0.8)
+            ax.set_title(title)
+            return _png(fig)
+        if polar_axes:
             fig = plt.figure(figsize=(10, 9))
             ax = fig.add_subplot(111, projection="polar")
             # A negative r is drawn on the opposite side, as in the usual polar convention.
