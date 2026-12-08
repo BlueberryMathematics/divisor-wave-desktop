@@ -46,6 +46,7 @@ import {
   convertLatex,
   MAX_POINTS,
   PLOT_TYPES,
+  type PlotParams,
   type PlotType,
   plotTypeInfo,
   renderPlot,
@@ -66,6 +67,9 @@ import { usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/")({ component: PlotPage });
 
+// The region each plot type was last used with, so switching away and back keeps yours.
+const lastRegion = new Map<PlotType, Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution">>();
+
 function PlotPage() {
   const { params, picker, set, current, setCurrent, reset } = usePlot();
   const { data: functions, ready, reload: reloadFunctions } = useApi<FunctionInfo[]>("/api/functions");
@@ -82,7 +86,9 @@ function PlotPage() {
   const show3d = info.heightField ? params.mode === "3d" : info.value === "polar3d";
   const setPlotType = (t: PlotType) => {
     if (t === info.value) return;
-    set({ plot_type: t, ...plotTypeInfo(t).region });
+    const { xmin, xmax, ymin, ymax, resolution } = params;
+    lastRegion.set(info.value, { xmin, xmax, ymin, ymax, resolution });
+    set({ plot_type: t, ...(lastRegion.get(t) ?? plotTypeInfo(t).region) });
   };
   // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
   // render waiting to be filed in the gallery once it's drawn.
@@ -427,19 +433,6 @@ function PlotPage() {
           <p className="text-ink-muted text-xs">{info.hint}</p>
         </InspectorSection>
 
-        <InspectorSection title="Convert">
-          {info.curve && (
-            <Switch
-              size="sm"
-              checked={params.swap_axes ?? false}
-              onCheckedChange={(swap_axes) => set({ swap_axes })}
-            >
-              {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
-            </Switch>
-          )}
-          <Conversions latex={shown.latex} plotType={info.value} />
-        </InspectorSection>
-
         <InspectorSection title="Function">
           {formulaView === "hidden" && shown.latex.trim() && (
             <div className="tex-color flex items-start gap-1 overflow-x-auto rounded-area border bg-surface-raised p-1 text-ink [&_.katex-display]:m-0 [&_.katex]:text-[0.75em]!">
@@ -467,6 +460,21 @@ function PlotPage() {
             </p>
           </Field>
         </InspectorSection>
+
+        {!isComplex && (
+          <InspectorSection title="Convert">
+            {info.curve && (
+              <Switch
+                size="sm"
+                checked={params.swap_axes ?? false}
+                onCheckedChange={(swap_axes) => set({ swap_axes })}
+              >
+                {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
+              </Switch>
+            )}
+            <Conversions latex={shown.latex} plotType={info.value} />
+          </InspectorSection>
+        )}
 
         <InspectorSection title="View">
           {info.heightField && (
