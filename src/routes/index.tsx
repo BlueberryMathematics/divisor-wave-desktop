@@ -70,6 +70,14 @@ export const Route = createFileRoute("/")({ component: PlotPage });
 // The region each plot type was last used with, so switching away and back keeps yours.
 const lastRegion = new Map<PlotType, Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution">>();
 
+// A remembered sphere region only counts when θ stays inside 0..π (a plot opened from the gallery
+// can carry a complex-plane region like −2..2, which draws a fraction of the sphere, folded).
+function regionFor(t: PlotType) {
+  const r = lastRegion.get(t);
+  if (r && t === "polar3d" && (r.xmin < 0 || r.xmax > Math.PI + 1e-3)) return plotTypeInfo(t).region;
+  return r ?? plotTypeInfo(t).region;
+}
+
 function PlotPage() {
   const { params, picker, set, current, setCurrent, reset } = usePlot();
   const { data: functions, ready, reload: reloadFunctions } = useApi<FunctionInfo[]>("/api/functions");
@@ -94,7 +102,7 @@ function PlotPage() {
     if (t === info.value) return;
     const { xmin, xmax, ymin, ymax, resolution } = params;
     lastRegion.set(info.value, { xmin, xmax, ymin, ymax, resolution });
-    set({ plot_type: t, ...(lastRegion.get(t) ?? plotTypeInfo(t).region) });
+    set({ plot_type: t, ...regionFor(t) });
   };
   // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
   // render waiting to be filed in the gallery once it's drawn.
@@ -556,6 +564,14 @@ function PlotPage() {
           </div>
           {(axes as readonly string[]).includes("θ") && (
             <p className="text-xs text-ink-muted">Angles in radians: π ≈ 3.1416, 2π ≈ 6.2832.</p>
+          )}
+          {info.value === "polar3d" && (params.xmin < 0 || params.xmax > Math.PI + 1e-3) && (
+            <p className="text-xs text-warn">
+              θ outside 0 to π folds the sphere over itself.{" "}
+              <button type="button" className="underline" onClick={() => set(info.region)}>
+                Use the full sphere
+              </button>
+            </p>
           )}
           <NumberField
             label="Resolution step"
