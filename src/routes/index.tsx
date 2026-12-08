@@ -261,7 +261,7 @@ function PlotPage() {
     <Page
       fill
       title={shown.title ?? "Plot"}
-      description={`${info.label}: ${info.form} · ${info.heightField ? `${params.mode.toUpperCase()} · ` : ""}${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
+      description={`${isComplex ? "" : `${info.form} · `}${info.heightField ? `${params.mode.toUpperCase()} · ` : ""}${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
         busy ? (
           <div className="flex items-center gap-3">
