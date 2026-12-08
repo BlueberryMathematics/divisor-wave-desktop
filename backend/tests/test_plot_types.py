@@ -130,13 +130,16 @@ def test_validate_knows_the_polar_variables(client):
     assert check(r"\sin\left(\frac{\pi \theta}{k}\right)", "polar2d")["mode"] == "term"
 
 
-def test_gpu_grid_carries_axis_names_and_refuses_non_surfaces(client):
+def test_gpu_grid_carries_axis_names_and_shapes(client):
     body = {"function": "custom", "latex": "x y", "normalize": False, "xmin": -1, "xmax": 1, "ymin": -1, "ymax": 1, "resolution": 0.25}
     res = client.post("/api/grid", headers=AUTH, json={**body, "plot_type": "real3d"})
     assert res.status_code == 200
     n = int.from_bytes(res.content[:4], "little")
     assert b'"axes": ["x", "y", "z = f(x, y)"]' in res.content[4 : 4 + n]
-    assert client.post("/api/grid", headers=AUTH, json={**body, "plot_type": "polar2d"}).status_code == 422
+    res = client.post("/api/grid", headers=AUTH, json={**body, "latex": r"\cos(2\theta)", "plot_type": "polar2d"})
+    assert res.status_code == 200, res.text
+    n = int.from_bytes(res.content[:4], "little")
+    assert b'"kind": "shape"' in res.content[4 : 4 + n] and b'"frame": "polar"' in res.content[4 : 4 + n]
 
 
 def test_old_plots_default_to_complex():
@@ -182,3 +185,39 @@ def test_complex_polar_samples_the_plane_at_r_e_i_theta():
 def test_spring_library_product(client):
     res = client.post("/api/plots", headers=AUTH, json={"function": "2", "plot_type": "helix", "xmin": 2, "xmax": 20, "resolution": 0.01})
     assert res.status_code == 201, res.text
+
+
+
+@pytest.mark.parametrize(
+    ("plot_type", "latex", "region", "frame"),
+    [
+        ("real2d", r"\sin(x)", {"xmin": -5, "xmax": 5, "resolution": 0.05}, "xy"),
+        ("polar2d", r"\cos(4\theta)", {"xmin": 0, "xmax": TAU, "resolution": 0.05}, "polar"),
+        ("helix", r"2+\cos(5\theta)", {"xmin": 0, "xmax": 20, "resolution": 0.05}, "box"),
+        ("polar3d", r"1+\sin(\theta)\cos(\phi)", {"xmin": 0, "xmax": math.pi, "ymin": 0, "ymax": TAU, "resolution": 0.1}, "box"),
+        ("cpolar", r"z^2", {"xmin": 0, "xmax": 2, "ymin": 0, "ymax": TAU, "resolution": 0.1, "mode": "2d"}, "polar"),
+    ],
+)
+def test_gpu_shapes_place_every_sample(client, plot_type, latex, region, frame):
+    from app_backend.divisor.render import shrink_grid
+
+    body = {"function": "custom", "latex": latex, "plot_type": plot_type, "normalize": False, **region}
+    blob = client.post("/api/grid", headers=AUTH, json=body).content
+    n = int.from_bytes(blob[:4], "little")
+    import json
+
+    head = json.loads(blob[4 : 4 + n])
+    W, X, Y, Z = np.frombuffer(blob, "<f4", offset=4 + n).reshape(4, head["ny"], head["nx"])
+    assert head["frame"] == frame
+    if plot_type == "polar2d":
+        assert np.allclose(np.hypot(X, Y), np.abs(W), atol=1e-5)
+    if plot_type == "polar3d":
+        assert np.allclose(np.sqrt(X**2 + Y**2 + Z**2), np.abs(W), atol=1e-5)
+    # Gallery storage keeps a shape a shape.
+    small = shrink_grid(blob, 500)
+    assert json.loads(small[4 : 4 + int.from_bytes(small[:4], "little")])["kind"] == "shape"
+    # A saved GPU plot of this type reopens.
+    files = {"file": ("v.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png"), "grid": ("g", blob)}
+    saved = client.post("/api/plots/snapshot", headers=AUTH, data={"params": json.dumps({**body, "renderer": "gpu"})}, files=files)
+    assert saved.status_code == 201, saved.text
+    assert client.get(f"/api/plots/{saved.json()['id']}/grid", headers=AUTH).status_code == 200

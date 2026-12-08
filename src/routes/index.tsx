@@ -81,11 +81,13 @@ function PlotPage() {
   const gpuRef = useRef<GpuPlotHandle>(null);
   const info = plotTypeInfo(params.plot_type);
   const isComplex = info.value === "complex";
-  // Curves and spheres render with matplotlib only: the GPU renderer draws heights over (x, y).
-  const gpu = params.renderer === "gpu" && info.heightField;
-  // Complex polar draws |f| over a disk: same 3D surface / 2D heatmap choice, matplotlib only.
+  const gpu = params.renderer === "gpu";
+  // Complex polar draws |f| over a disk, with the same 3D surface / 2D heatmap choice as the plane.
   const hasModes = info.heightField || info.value === "cpolar";
   const show3d = hasModes ? params.mode === "3d" : info.value === "polar3d" || info.value === "helix";
+  // What the View settings apply to: a surface you can light, and a z the height slider stretches.
+  const surface3d = show3d && info.value !== "helix";
+  const stretch = show3d && info.value !== "polar3d";
   const setPlotType = (t: PlotType) => {
     if (t === info.value) return;
     const { xmin, xmax, ymin, ymax, resolution } = params;
@@ -342,6 +344,9 @@ function PlotPage() {
           ) : (
             <p className="py-2 text-sm text-ink-muted">Your formula shows here as you type.</p>
           )}
+          {formulaView === "full" && !isComplex && shown.latex.trim() && (
+            <Conversions latex={shown.latex} plotType={info.value} />
+          )}
         </div>
       )}
       {custom && (
@@ -368,7 +373,7 @@ function PlotPage() {
           camera={savedCamera}
           onDrawn={fileRender}
           view={{
-            mode: params.mode,
+            mode: show3d ? "3d" : "2d",
             colormap: params.colormap,
             height: params.height,
             lighting: params.lighting,
@@ -414,7 +419,7 @@ function PlotPage() {
       )}
 
       <Inspector>
-        <InspectorSection title="Plot type">
+        <InspectorSection title="Plot">
           <Select
             items={PLOT_TYPES.map((t) => ({ value: t.value, label: `${t.label} · ${t.form}` }))}
             value={info.value}
@@ -433,6 +438,43 @@ function PlotPage() {
             </SelectContent>
           </Select>
           <p className="text-ink-muted text-xs">{info.hint}</p>
+          {hasModes && (
+            <SegmentedControl
+              size="sm"
+              aria-label="Plot mode"
+              value={params.mode}
+              onValueChange={(mode) => set({ mode })}
+              options={[
+                { value: "3d", label: "3D surface" },
+                { value: "2d", label: "2D heatmap" },
+              ]}
+            />
+          )}
+          {(info.value === "real2d" || info.value === "polar2d") && (
+            <Switch size="sm" checked={params.swap_axes ?? false} onCheckedChange={(swap_axes) => set({ swap_axes })}>
+              {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
+            </Switch>
+          )}
+          {(
+            <Field>
+              <FieldLabel>Renderer</FieldLabel>
+              <SegmentedControl
+                size="sm"
+                aria-label="Renderer"
+                value={params.renderer}
+                onValueChange={(renderer) => set({ renderer })}
+                options={[
+                  { value: "matplotlib", label: "matplotlib" },
+                  { value: "gpu", label: "GPU" },
+                ]}
+              />
+              <p className="text-ink-muted text-xs">
+                {gpu
+                  ? "Drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
+                  : "A PNG rendered by the backend."}
+              </p>
+            </Field>
+          )}
         </InspectorSection>
 
         <InspectorSection title="Function">
@@ -463,182 +505,6 @@ function PlotPage() {
           </Field>
         </InspectorSection>
 
-        {!isComplex && (
-          <InspectorSection title="Convert">
-            {(info.value === "real2d" || info.value === "polar2d") && (
-              <Switch
-                size="sm"
-                checked={params.swap_axes ?? false}
-                onCheckedChange={(swap_axes) => set({ swap_axes })}
-              >
-                {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
-              </Switch>
-            )}
-            <Conversions latex={shown.latex} plotType={info.value} />
-          </InspectorSection>
-        )}
-
-        <InspectorSection title="View">
-          {info.heightField && (
-            <Field>
-              <FieldLabel>Renderer</FieldLabel>
-              <SegmentedControl
-                size="sm"
-                aria-label="Renderer"
-                value={params.renderer}
-                onValueChange={(renderer) => set({ renderer })}
-                options={[
-                  { value: "matplotlib", label: "matplotlib" },
-                  { value: "gpu", label: "GPU" },
-                ]}
-              />
-              <p className="text-ink-muted text-xs">
-                {gpu
-                  ? "Same grid, drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
-                  : "A PNG rendered by the backend."}
-              </p>
-            </Field>
-          )}
-          {hasModes && (
-            <SegmentedControl
-              size="sm"
-              aria-label="Plot mode"
-              value={params.mode}
-              onValueChange={(mode) => set({ mode })}
-              options={[
-                { value: "3d", label: "3D surface" },
-                { value: "2d", label: "2D heatmap" },
-              ]}
-            />
-          )}
-          <Field>
-            <FieldLabel>Colormap</FieldLabel>
-            <Select
-              items={COLORMAPS.map((c) => ({ value: c, label: c }))}
-              value={params.colormap}
-              onValueChange={(v) => v && set({ colormap: v as Colormap })}
-            >
-              <SelectTrigger size="sm" className="w-full" />
-              <SelectContent>
-                {COLORMAPS.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {show3d && (
-            <>
-              {info.heightField && (
-                <div className="flex flex-wrap gap-1.5">
-                  {VIEW_PRESETS.map((v) => (
-                    <Button
-                      key={v.id}
-                      size="sm"
-                      variant={activePreset(params) === v.id ? "primary" : "secondary"}
-                      onClick={() => set(v.patch)}
-                    >
-                      {v.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <SliderRow
-                label="Elevation"
-                value={params.elev}
-                min={-90}
-                max={90}
-                onChange={(elev) => set({ elev })}
-              />
-              <SliderRow
-                label="Azimuth"
-                value={params.azim}
-                min={-180}
-                max={180}
-                onChange={(azim) => set({ azim })}
-              />
-              {info.heightField && (
-                <SliderRow
-                  label="Height"
-                  value={params.height}
-                  min={0.25}
-                  max={6}
-                  step={0.25}
-                  onChange={(height) => set({ height })}
-                />
-              )}
-              <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
-                Lighting
-              </Switch>
-              {params.lighting && (
-                <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
-                  <SliderRow
-                    label="Brightness"
-                    value={params.light_strength ?? 1}
-                    min={0.2}
-                    max={4}
-                    step={0.1}
-                    onChange={(light_strength) => set({ light_strength })}
-                  />
-                  <SliderRow
-                    label="Direction"
-                    value={params.light_azim ?? 315}
-                    min={0}
-                    max={360}
-                    step={5}
-                    onChange={(light_azim) => set({ light_azim })}
-                  />
-                  <SliderRow
-                    label="Light height"
-                    value={params.light_elev ?? 45}
-                    min={5}
-                    max={90}
-                    step={5}
-                    onChange={(light_elev) => set({ light_elev })}
-                  />
-                  {gpu && (
-                    <SliderRow
-                      label="Shine"
-                      value={params.shine ?? 0.45}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      onChange={(shine) => set({ shine })}
-                    />
-                  )}
-                </div>
-              )}
-              {gpu && (
-                <Switch
-                  size="sm"
-                  checked={params.hover_contours ?? false}
-                  onCheckedChange={(hover_contours) => set({ hover_contours })}
-                >
-                  Hover contours
-                </Switch>
-              )}
-              {info.heightField && (
-                <Switch
-                  size="sm"
-                  checked={params.true_aspect ?? false}
-                  onCheckedChange={(true_aspect) => set({ true_aspect })}
-                >
-                  True proportions
-                </Switch>
-              )}
-              {info.heightField && scaleChoice(params) !== "gamma" && (
-                <Switch
-                  size="sm"
-                  checked={params.color_by === "gamma"}
-                  onCheckedChange={(on) => set({ color_by: on ? "gamma" : "height" })}
-                >
-                  Color by Γ pattern
-                </Switch>
-              )}
-            </>
-          )}
-        </InspectorSection>
 
         <InspectorSection title="Region">
           <div className="grid grid-cols-2 gap-2">
@@ -692,6 +558,139 @@ function PlotPage() {
             </>
           )}
         </InspectorSection>
+
+        <InspectorSection title="View">
+          <Field>
+            <FieldLabel>Colormap</FieldLabel>
+            <Select
+              items={COLORMAPS.map((c) => ({ value: c, label: c }))}
+              value={params.colormap}
+              onValueChange={(v) => v && set({ colormap: v as Colormap })}
+            >
+              <SelectTrigger size="sm" className="w-full" />
+              <SelectContent>
+                {COLORMAPS.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          {show3d && (
+            <>
+              {info.heightField && (
+                <div className="flex flex-wrap gap-1.5">
+                  {VIEW_PRESETS.map((v) => (
+                    <Button
+                      key={v.id}
+                      size="sm"
+                      variant={activePreset(params) === v.id ? "primary" : "secondary"}
+                      onClick={() => set(v.patch)}
+                    >
+                      {v.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <SliderRow
+                label="Elevation"
+                value={params.elev}
+                min={-90}
+                max={90}
+                onChange={(elev) => set({ elev })}
+              />
+              <SliderRow
+                label="Azimuth"
+                value={params.azim}
+                min={-180}
+                max={180}
+                onChange={(azim) => set({ azim })}
+              />
+              {stretch && (
+                <SliderRow
+                  label="Height"
+                  value={params.height}
+                  min={0.25}
+                  max={6}
+                  step={0.25}
+                  onChange={(height) => set({ height })}
+                />
+              )}
+              {surface3d && (
+                <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
+                  Lighting
+                </Switch>
+              )}
+              {surface3d && params.lighting && (
+                <div className="flex flex-col gap-3 border-l-2 border-line pl-3">
+                  <SliderRow
+                    label="Brightness"
+                    value={params.light_strength ?? 1}
+                    min={0.2}
+                    max={4}
+                    step={0.1}
+                    onChange={(light_strength) => set({ light_strength })}
+                  />
+                  <SliderRow
+                    label="Direction"
+                    value={params.light_azim ?? 315}
+                    min={0}
+                    max={360}
+                    step={5}
+                    onChange={(light_azim) => set({ light_azim })}
+                  />
+                  <SliderRow
+                    label="Light height"
+                    value={params.light_elev ?? 45}
+                    min={5}
+                    max={90}
+                    step={5}
+                    onChange={(light_elev) => set({ light_elev })}
+                  />
+                  {gpu && (
+                    <SliderRow
+                      label="Shine"
+                      value={params.shine ?? 0.45}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      onChange={(shine) => set({ shine })}
+                    />
+                  )}
+                </div>
+              )}
+              {gpu && info.heightField && (
+                <Switch
+                  size="sm"
+                  checked={params.hover_contours ?? false}
+                  onCheckedChange={(hover_contours) => set({ hover_contours })}
+                >
+                  Hover contours
+                </Switch>
+              )}
+              {info.heightField && (
+                <Switch
+                  size="sm"
+                  checked={params.true_aspect ?? false}
+                  onCheckedChange={(true_aspect) => set({ true_aspect })}
+                >
+                  True proportions
+                </Switch>
+              )}
+              {info.heightField && scaleChoice(params) !== "gamma" && (
+                <Switch
+                  size="sm"
+                  checked={params.color_by === "gamma"}
+                  onCheckedChange={(on) => set({ color_by: on ? "gamma" : "height" })}
+                >
+                  Color by Γ pattern
+                </Switch>
+              )}
+            </>
+          )}
+        </InspectorSection>
+
 
         {isComplex && (
           <InspectorSection title="Green's theorem">
@@ -770,7 +769,7 @@ function PlotPage() {
   );
 }
 
-/** The current formula written in the other coordinate system, refetched as it changes. */
+/** The formula written in the other coordinate system, under the original above the plot. */
 function Conversions({ latex, plotType }: { latex: string; plotType: PlotType }) {
   const [forms, setForms] = useState<{ label: string; latex: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -788,17 +787,14 @@ function Conversions({ latex, plotType }: { latex: string; plotType: PlotType })
       clearTimeout(id);
     };
   }, [latex, plotType]);
-  if (error) return <p className="text-xs text-ink-muted">Can't convert this formula: {error}</p>;
-  if (!forms) return <p className="text-xs text-ink-muted">Pick or type a formula to see it converted.</p>;
+  if (error) return <p className="border-t pt-2 text-xs text-ink-muted">Can't convert this formula: {error}</p>;
+  if (!forms) return null;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="mt-1 grid gap-2 border-t pt-2 md:grid-cols-2">
       {forms.map((f) => (
-        <div
-          key={f.label}
-          className="tex-color relative rounded-area border bg-surface-raised p-2 pr-8 text-ink"
-        >
-          <p className="text-xs text-ink-muted">{f.label}</p>
-          <div className="overflow-x-auto [&_.katex-display]:my-1 [&_.katex]:text-[0.75em]!">
+        <div key={f.label} className="relative min-w-0 rounded-area border bg-surface p-2 pr-8">
+          <p className="text-xs text-ink-muted">Converted · {f.label}</p>
+          <div className="overflow-x-auto [&_.katex-display]:my-1 [&_.katex]:text-[0.8em]!">
             <Tex block>{f.latex}</Tex>
           </div>
           <CopyButton text={f.latex} label="Copy LaTeX" className="absolute top-1.5 right-1.5" />

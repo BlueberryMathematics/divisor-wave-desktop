@@ -90,6 +90,9 @@ def divisor_router(settings: Settings) -> APIRouter:
         if req.expr:
             try:
                 mode, message = expr.classify(expr.angle_vars(req.latex, req.plot_type))
+                if req.plot_type != "complex":
+                    # classify speaks in z; the polar and real types name their own variables.
+                    message = "Product term in k, plotted as |∏ term|^(-m)" if mode == "term" else "Expression, plotted as is"
             except ValueError as exc:
                 return Validation(ok=False, message=str(exc))
             return Validation(

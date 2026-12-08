@@ -21,6 +21,22 @@ export interface Grid {
   G: Float32Array | null;
   /** The bytes as received, to store with a gallery plot. */
   raw: ArrayBuffer;
+  /** "shape": every plot type that isn't a height over (x, y). W colors it; X, Y, Z place each sample. */
+  kind?: "shape";
+  shape?: "curve" | "surface";
+  /** Axes drawn around a shape: flat x/y, flat polar, or a 3D box. */
+  frame?: "xy" | "polar" | "box";
+  /** Color range of W. */
+  c?: [number, number];
+  /** Box proportions, x y z. */
+  aspect?: [number, number, number];
+  /** The height slider scales z. */
+  lift?: boolean;
+  /** Always shaded, as matplotlib shades it. */
+  lit?: boolean;
+  X?: Float32Array;
+  Y?: Float32Array;
+  Z?: Float32Array;
 }
 
 /** The surface a matplotlib render would draw, computed by the backend, for the GPU renderer. */
@@ -42,6 +58,10 @@ export function parseGrid(buf: ArrayBuffer): Grid {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const size = head.nx * head.ny;
   const floats = new Float32Array(buf, 4 + n);
+  if (head.kind === "shape") {
+    const part = (i: number) => floats.subarray(i * size, (i + 1) * size);
+    return { ...head, W: part(0), X: part(1), Y: part(2), Z: part(3), G: null, raw: buf };
+  }
   return {
     ...head,
     W: floats.subarray(0, size),

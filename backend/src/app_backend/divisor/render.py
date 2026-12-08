@@ -470,15 +470,91 @@ def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 3
     return {"eps": eps, "m": m, "rings": rings}
 
 
+def _luts() -> dict:
+    ramp = np.linspace(0, 1, 256)
+    return {c: (plt.get_cmap(c)(ramp)[:, :3] * 255).round().astype(int).ravel().tolist() for c in COLORMAPS}
+
+
+def shape_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    """Every type that isn't a height field, as geometry for the GPU renderer: a header with kind "shape",
+    then float32 blocks W (color value), X, Y, Z (positions in data units), each ny x nx. A curve has ny = 1.
+
+    `frame` picks the axes drawn around it: "xy" and "polar" are flat (seen from above), "box" is 3D.
+    `aspect` is the box's proportions; `lift` says the height slider scales its z."""
+    t = req.plot_type
+    swap = req.swap_axes and t in ("real2d", "polar2d")
+    if t in CURVES:
+        th, W, title = curve(req, name, formula)
+        if t == "helix":
+            X, Y, Z, frame, axes = W * np.cos(th), W * np.sin(th), th, "box", ("x = r cos θ", "y = r sin θ", "θ")
+        elif (t == "polar2d") != swap:
+            # Polar axes: a polar curve, or y = f(x) as the points (x, f(x)) placed by their angle and radius.
+            r, a = (W, th) if t == "polar2d" else (np.hypot(th, W), np.arctan2(W, th))
+            X, Y, Z, frame, axes = r * np.cos(a), r * np.sin(a), 0 * th, "polar", ("θ", "r", "")
+        elif t == "polar2d":
+            X, Y, Z, frame, axes = W * np.cos(th), W * np.sin(th), 0 * th, "xy", ("x = r cos θ", "y = r sin θ", "")
+        else:
+            X, Y, Z, frame, axes = th, W, 0 * th, "xy", ("x", "y = f(x)", "")
+        X, Y, Z, W = (a[None, :] for a in (X, Y, Z, W))
+        lo, hi = float(np.min(W)), float(np.max(W))
+        c = (lo, hi if hi > lo else lo + 1)
+    elif t == "polar3d":
+        X, Y, Z, W, title = sphere(req, name, formula)
+        frame, axes = "box", ("x", "y", "z")
+    else:  # cpolar
+        R, TH, W, title = disk(req, name, formula)
+        X, Y = R * np.cos(TH), R * np.sin(TH)
+        flat = req.mode == "2d"
+        Z = 0 * W if flat else W
+        frame, axes = ("polar", ("θ", "r", "")) if flat else ("box", ("Re z", "Im z", "|f|"))
+    if t not in CURVES or t == "helix":
+        n = _spread(W)
+        c = (float(n.vmin), float(n.vmax))
+    span = [float(np.ptp(a)) or 1.0 for a in (X, Y, Z)]
+    if frame == "xy" and t == "real2d" and not swap:
+        aspect, lift = (2.2, 1.0, 0.0), False
+    elif frame in ("xy", "polar"):
+        m = max(span[0], span[1])
+        aspect, lift = (span[0] / m, span[1] / m, 0.0), False
+    elif t == "polar3d":
+        m = max(span)
+        aspect, lift = tuple(v / m for v in span), False
+    else:
+        m = max(span[0], span[1])
+        aspect, lift = (span[0] / m, span[1] / m, 1.6 if t == "helix" else 0.6), True
+    blocks = [np.nan_to_num(np.asarray(a, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0) for a in (W, X, Y, Z)]
+    head = {
+        "kind": "shape",
+        "shape": "curve" if t in CURVES else "surface",
+        "frame": frame,
+        "nx": int(W.shape[1]),
+        "ny": int(W.shape[0]),
+        "x": [float(np.min(X)), float(np.max(X))],
+        "y": [float(np.min(Y)), float(np.max(Y))],
+        "z": [float(np.min(Z)), float(np.max(Z))],
+        "c": list(c),
+        "aspect": list(aspect),
+        "lift": lift,
+        # The sphere is shaded by its normals in matplotlib too, so it always gets light here.
+        "lit": t == "polar3d",
+        "layers": 4,
+        "title": title,
+        "gamma": False,
+        "log": req.scale == "log",
+        "luts": _luts(),
+        "axes": axes,
+    }
+    return _pack(head, b"".join(b.tobytes() for b in blocks))
+
+
 def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
     """The grid for the GPU renderer: a little-endian u32 header length, a JSON header, then float32 W
-    (and G after it when present), row-major ny x nx."""
+    (and G after it when present), row-major ny x nx. Types that aren't height fields go through shape_bytes."""
     if req.plot_type not in HEIGHT_FIELDS:
-        raise ValueError(f"The GPU renderer draws surfaces over (x, y); {req.plot_type} plots render with matplotlib")
+        return shape_bytes(req, name, formula)
     X, Y, W, G, title = surface(req, name, formula)
     W = np.nan_to_num(W.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
-    ramp = np.linspace(0, 1, 256)
-    luts = {c: (plt.get_cmap(c)(ramp)[:, :3] * 255).round().astype(int).ravel().tolist() for c in COLORMAPS}
+    luts = _luts()
     head = {
         "nx": int(X.shape[1]),
         "ny": int(X.shape[0]),
@@ -518,9 +594,9 @@ def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
         raise ValueError("Bad grid header")
     head = json.loads(blob[4 : 4 + n])
     nx, ny = int(head["nx"]), int(head["ny"])
-    layers = 2 if head.get("gamma") else 1
+    layers = int(head.get("layers") or (2 if head.get("gamma") else 1))
     floats = np.frombuffer(blob, dtype="<f4", offset=4 + n)
-    if nx < 2 or ny < 2 or floats.size != layers * nx * ny:
+    if nx < 2 or ny < (1 if head.get("kind") == "shape" else 2) or floats.size != layers * nx * ny:
         raise ValueError("Grid size doesn't match its header")
     step = 1
     while (-(-nx // step)) * (-(-ny // step)) > max_points:
@@ -528,6 +604,10 @@ def shrink_grid(blob: bytes, max_points: int = GRID_MAX_STORED) -> bytes:
     if step == 1:
         return blob
     grids = floats.reshape(layers, ny, nx)[:, ::step, ::step]
+    if head.get("kind") == "shape":
+        # Positions travel with the samples, so striding needs no range bookkeeping.
+        head |= {"nx": grids.shape[2], "ny": grids.shape[1]}
+        return _pack(head, np.ascontiguousarray(grids, dtype="<f4").tobytes())
     (x0, x1), (y0, y1) = head["x"], head["y"]
     last_x, last_y = (nx - 1) // step * step, (ny - 1) // step * step
     head |= {

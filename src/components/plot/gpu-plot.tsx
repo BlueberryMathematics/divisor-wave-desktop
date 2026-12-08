@@ -135,6 +135,241 @@ function label(T: Three, text: string, px = 34, color = "#c9ced8", bg?: string) 
   return s;
 }
 
+type Scene = InstanceType<Three["Scene"]>;
+
+function addLights(T: Three, scene: Scene, view: GpuView) {
+  const bright = view.lightStrength ?? 1;
+  scene.add(new T.HemisphereLight(0xffffff, 0x404050, 1.4 * bright));
+  const sun = new T.DirectionalLight(0xffffff, 2.2 * bright);
+  // matplotlib's azdeg is clockwise from north (+y); elevation is up from the floor.
+  const az = ((90 - (view.lightAzim ?? 315)) * Math.PI) / 180;
+  const el = ((view.lightElev ?? 45) * Math.PI) / 180;
+  sun.position.set(10 * Math.cos(el) * Math.cos(az), 10 * Math.cos(el) * Math.sin(az), 10 * Math.sin(el));
+  scene.add(sun);
+}
+
+/** The colormap as linear RGB for W values over [lo, hi]. */
+function colorizer(grid: Grid, cmap: Colormap, lo: number, hi: number) {
+  const lut = grid.luts[cmap];
+  const toLin = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const c = i / 255;
+    toLin[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }
+  return (w: number, out: Float32Array, k: number) => {
+    const t = hi > lo ? Math.min(1, Math.max(0, (w - lo) / (hi - lo))) : 0;
+    const li = Math.round(t * 255) * 3;
+    out[3 * k] = toLin[lut[li] ?? 0] ?? 0;
+    out[3 * k + 1] = toLin[lut[li + 1] ?? 0] ?? 0;
+    out[3 * k + 2] = toLin[lut[li + 2] ?? 0] ?? 0;
+  };
+}
+
+/** A curve as a thin tube (WebGPU lines are always 1px), colored per sample. Rings follow the curve by
+ * parallel transport, so the tube doesn't twist at sharp turns. */
+function tube(T: Three, P: Float32Array, C: Float32Array, n: number, radius: number) {
+  const sides = 6;
+  const pos = new Float32Array(n * sides * 3);
+  const col = new Float32Array(n * sides * 3);
+  let nx0 = 0;
+  let ny0 = 0;
+  let nz0 = 1;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1);
+    const b = Math.min(n - 1, i + 1);
+    let tx = (P[3 * b] ?? 0) - (P[3 * a] ?? 0);
+    let ty = (P[3 * b + 1] ?? 0) - (P[3 * a + 1] ?? 0);
+    let tz = (P[3 * b + 2] ?? 0) - (P[3 * a + 2] ?? 0);
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl;
+    ty /= tl;
+    tz /= tl;
+    // Previous normal with its tangent part removed; a new one when that leaves nothing.
+    let d = nx0 * tx + ny0 * ty + nz0 * tz;
+    let mx = nx0 - d * tx;
+    let my = ny0 - d * ty;
+    let mz = nz0 - d * tz;
+    let ml = Math.hypot(mx, my, mz);
+    if (ml < 1e-6) {
+      [mx, my, mz] = Math.abs(tz) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      d = mx * tx + my * ty + mz * tz;
+      mx -= d * tx;
+      my -= d * ty;
+      mz -= d * tz;
+      ml = Math.hypot(mx, my, mz) || 1;
+    }
+    nx0 = mx / ml;
+    ny0 = my / ml;
+    nz0 = mz / ml;
+    const bx = ty * nz0 - tz * ny0;
+    const by = tz * nx0 - tx * nz0;
+    const bz = tx * ny0 - ty * nx0;
+    for (let k = 0; k < sides; k++) {
+      const ang = (k / sides) * 2 * Math.PI;
+      const c = Math.cos(ang) * radius;
+      const sn = Math.sin(ang) * radius;
+      const v = i * sides + k;
+      pos[3 * v] = (P[3 * i] ?? 0) + c * nx0 + sn * bx;
+      pos[3 * v + 1] = (P[3 * i + 1] ?? 0) + c * ny0 + sn * by;
+      pos[3 * v + 2] = (P[3 * i + 2] ?? 0) + c * nz0 + sn * bz;
+      col[3 * v] = C[3 * i] ?? 0;
+      col[3 * v + 1] = C[3 * i + 1] ?? 0;
+      col[3 * v + 2] = C[3 * i + 2] ?? 0;
+    }
+  }
+  const idx = new Uint32Array((n - 1) * sides * 6);
+  let m = 0;
+  for (let i = 0; i < n - 1; i++)
+    for (let k = 0; k < sides; k++) {
+      const a = i * sides + k;
+      const b = i * sides + ((k + 1) % sides);
+      idx.set([a, b, b + sides, a, b + sides, a + sides], m);
+      m += 6;
+    }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.BufferAttribute(pos, 3));
+  geo.setAttribute("color", new T.BufferAttribute(col, 3));
+  geo.setIndex(new T.BufferAttribute(idx, 1));
+  return new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true }));
+}
+
+/** Curves, spheres and disks: the backend's positions scaled into the plot box, with the axes the
+ * matplotlib render draws around them. Returns the framing the camera needs. */
+function drawShape(T: Three, scene: Scene, grid: Grid, view: GpuView) {
+  const { nx, ny, W } = grid;
+  const X = grid.X as Float32Array;
+  const Y = grid.Y as Float32Array;
+  const Z = grid.Z as Float32Array;
+  const n = nx * ny;
+  const [ax, ay, az] = grid.aspect ?? [1, 1, 1];
+  const frame = grid.frame ?? "box";
+  const is3d = frame === "box";
+  const [x0, x1] = grid.x;
+  const [y0, y1] = grid.y;
+  const [z0, z1] = grid.z;
+  const bx = BOX * ax;
+  const by = BOX * ay;
+  const zh = is3d ? BOX * az * (grid.lift ? view.height : 1) : 0;
+  // Polar axes sit on the origin; everything else on the middle of its range.
+  let R = 0;
+  if (frame === "polar") for (let k = 0; k < n; k++) R = Math.max(R, Math.hypot(X[k] ?? 0, Y[k] ?? 0));
+  R = R || 1;
+  const toX =
+    frame === "polar" ? (x: number) => (x * BOX) / (2 * R) : (x: number) => (x - (x0 + x1) / 2) * (bx / (x1 - x0 || 1));
+  const toY =
+    frame === "polar" ? (y: number) => (y * BOX) / (2 * R) : (y: number) => (y - (y0 + y1) / 2) * (by / (y1 - y0 || 1));
+  const toZ = (z: number) => (is3d ? (z - z0) * (zh / (z1 - z0 || 1)) : 0);
+  const [lo, hi] = grid.c ?? grid.z;
+  const paint = colorizer(grid, view.colormap, lo, hi);
+  const P = new Float32Array(n * 3);
+  const C = new Float32Array(n * 3);
+  for (let k = 0; k < n; k++) {
+    P[3 * k] = toX(X[k] ?? 0);
+    P[3 * k + 1] = toY(Y[k] ?? 0);
+    P[3 * k + 2] = toZ(Z[k] ?? 0);
+    paint(W[k] ?? 0, C, k);
+  }
+  if (grid.shape === "curve") {
+    scene.add(tube(T, P, C, n, is3d ? 0.03 : 0.022));
+  } else {
+    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+    let m = 0;
+    for (let j = 0; j < ny - 1; j++)
+      for (let i = 0; i < nx - 1; i++) {
+        const a = j * nx + i;
+        idx.set([a, a + 1, a + nx + 1, a, a + nx + 1, a + nx], m);
+        m += 6;
+      }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.BufferAttribute(P, 3));
+    geo.setAttribute("color", new T.BufferAttribute(C, 3));
+    geo.setIndex(new T.BufferAttribute(idx, 1));
+    const lit = grid.lit || (is3d && view.lighting);
+    if (lit) geo.computeVertexNormals();
+    const mat = lit
+      ? new T.MeshStandardMaterial({
+          vertexColors: true,
+          side: T.DoubleSide,
+          roughness: 1 - 0.85 * (view.shine ?? 0.45),
+          metalness: 0,
+        })
+      : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
+    scene.add(new T.Mesh(geo, mat));
+    if (lit) addLights(T, scene, view);
+  }
+
+  const lines: number[] = [];
+  const seg = (a: number[], b: number[]) => lines.push(...a, ...b);
+  const put = (text: string, p: [number, number, number], px?: number) => {
+    const sp = label(T, text, px);
+    sp.position.set(...p);
+    scene.add(sp);
+  };
+  const [xName, yName, zName] = grid.axes ?? ["x", "y", "z"];
+  if (frame === "polar") {
+    // Rings at round radii, spokes every 30 degrees, angles around the rim.
+    const rt = niceTicks(0, R, 4).filter((r) => r > 0 && r <= R * 1.001);
+    for (const r of [...rt, R]) {
+      for (let i = 0; i < 128; i++) {
+        const a = (i / 128) * 2 * Math.PI;
+        const b = ((i + 1) / 128) * 2 * Math.PI;
+        seg([toX(r * Math.cos(a)), toY(r * Math.sin(a)), 0.01], [toX(r * Math.cos(b)), toY(r * Math.sin(b)), 0.01]);
+      }
+    }
+    for (let deg = 0; deg < 360; deg += 30) {
+      const a = (deg * Math.PI) / 180;
+      seg([0, 0, 0.01], [toX(R * Math.cos(a)), toY(R * Math.sin(a)), 0.01]);
+      put(`${deg}°`, [toX(1.1 * R * Math.cos(a)), toY(1.1 * R * Math.sin(a)), 0]);
+    }
+    for (const r of rt) put(fmt(r, false), [toX(r * Math.cos(Math.PI / 12)), toY(r * Math.sin(Math.PI / 12)), 0], 26);
+  } else {
+    const ax0 = -bx / 2;
+    const ax1 = bx / 2;
+    const ay0 = -by / 2;
+    const ay1 = by / 2;
+    const xt = niceTicks(x0, x1);
+    const yt = niceTicks(y0, y1);
+    seg([ax0, ay0, 0], [ax1, ay0, 0]);
+    seg([ax1, ay0, 0], [ax1, ay1, 0]);
+    seg([ax1, ay1, 0], [ax0, ay1, 0]);
+    seg([ax0, ay1, 0], [ax0, ay0, 0]);
+    if (is3d) {
+      const zt = niceTicks(z0, z1, 6);
+      for (const z of zt) {
+        seg([ax0, ay1, toZ(z)], [ax1, ay1, toZ(z)]);
+        seg([ax0, ay0, toZ(z)], [ax0, ay1, toZ(z)]);
+        put(fmt(z, false), [ax1 + 0.35, ay1 + 0.1, toZ(z)]);
+      }
+      for (const x of xt) seg([toX(x), ay1, 0], [toX(x), ay1, zh]);
+      for (const y of yt) seg([ax0, toY(y), 0], [ax0, toY(y), zh]);
+      seg([ax0, ay1, 0], [ax0, ay1, zh]);
+      seg([ax1, ay1, 0], [ax1, ay1, zh]);
+      seg([ax0, ay0, 0], [ax0, ay0, zh]);
+      put(zName, [ax1 + 0.55, ay1 + 0.2, zh + 0.35], 38);
+    } else {
+      // Flat: faint grid lines across the plot.
+      for (const x of xt) seg([toX(x), ay0, -0.01], [toX(x), ay1, -0.01]);
+      for (const y of yt) seg([ax0, toY(y), -0.01], [ax1, toY(y), -0.01]);
+    }
+    for (const x of xt) put(fmt(x, false), [toX(x), ay0 - 0.32, 0]);
+    for (const y of yt) put(fmt(y, grid.log && !is3d), [is3d ? ax1 + 0.42 : ax0 - 0.45, toY(y), 0]);
+    put(xName, [0, ay0 - 0.85, 0], 38);
+    put(yName, is3d ? [ax1 + 1.6, 0, 0] : [ax0 - 1.3, 0, 0], 38);
+  }
+  const lg = new T.BufferGeometry();
+  lg.setAttribute("position", new T.BufferAttribute(new Float32Array(lines), 3));
+  scene.add(new T.LineSegments(lg, new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: 0.42 })));
+  // Flat plots report their extent with room for the labels, so the camera can fit them to the canvas.
+  const reach = frame === "polar" ? BOX * 1.3 : 0;
+  return {
+    is3d,
+    zh,
+    big: Math.max(bx, by, zh),
+    w: reach || bx + 2.4,
+    h: reach || by + 1.8,
+  };
+}
+
 /** The GPU renderer: the backend's grid drawn with three.js on WebGPU, falling back to WebGL2. */
 export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
   function GpuPlot({ grid, view, camera, onDrawn, className }, ref) {
@@ -316,6 +551,52 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       });
       scene.clear();
 
+      // Camera: matplotlib's elev/azim on first show, a mode switch or the proportions toggle. A new
+      // grid otherwise keeps the user's angle and zoom; a longer or shorter floor only rescales the distance.
+      const finish = (is3d: boolean, zh: number, d: number, framing: string) => {
+        const orbit = s.controls as unknown as { target: InstanceType<Three["Vector3"]> };
+        if (lastMode.current === framing && lastFit.current > 0 && d !== lastFit.current) {
+          const off = s.camera.position.clone().sub(orbit.target).multiplyScalar(d / lastFit.current);
+          s.camera.position.copy(orbit.target.clone().add(off));
+          s.controls.update();
+        }
+        lastFit.current = d;
+        home.current = () => {
+          const el = (view.elev * Math.PI) / 180;
+          const az = (view.azim * Math.PI) / 180;
+          const target = new T.Vector3(0, 0, zh / 2);
+          const dir = is3d
+            ? new T.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el))
+            : new T.Vector3(0, -0.0001, 1);
+          s.camera.position.copy(target.clone().addScaledVector(dir, d));
+          (
+            s.controls as unknown as { target: InstanceType<Three["Vector3"]>; enableRotate: boolean }
+          ).target.copy(target);
+          (s.controls as unknown as { enableRotate: boolean }).enableRotate = is3d;
+          s.camera.lookAt(target);
+        };
+        if (lastMode.current !== framing) {
+          lastMode.current = framing;
+          home.current();
+        }
+        if (drawn.current !== grid) {
+          drawn.current = grid;
+          const g = grid;
+          requestAnimationFrame(() => requestAnimationFrame(() => drawnCb.current?.(g)));
+        }
+      };
+      const cam = s.camera as unknown as { fov: number; aspect: number };
+      const hfov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
+
+      if (grid.kind === "shape") {
+        surface.current = null;
+        const f = drawShape(T, scene, grid, view);
+        const vfov = (cam.fov * Math.PI) / 180;
+        const flat = Math.max(f.w / 2 / Math.tan(hfov / 2), f.h / 2 / Math.tan(vfov / 2));
+        finish(f.is3d, f.zh, f.is3d ? Math.max(15, 2.1 * f.big) : flat, `shape:${grid.frame}`);
+        return;
+      }
+
       const { nx, ny, W, G } = grid;
       const [x0, x1] = grid.x;
       const [y0, y1] = grid.y;
@@ -385,16 +666,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
         : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
       const mesh = new T.Mesh(geo, mat);
       scene.add(mesh);
-      if (lit) {
-        const bright = view.lightStrength ?? 1;
-        scene.add(new T.HemisphereLight(0xffffff, 0x404050, 1.4 * bright));
-        const sun = new T.DirectionalLight(0xffffff, 2.2 * bright);
-        // matplotlib's azdeg is clockwise from north (+y); elevation is up from the floor.
-        const az = ((90 - (view.lightAzim ?? 315)) * Math.PI) / 180;
-        const el = ((view.lightElev ?? 45) * Math.PI) / 180;
-        sun.position.set(10 * Math.cos(el) * Math.cos(az), 10 * Math.cos(el) * Math.sin(az), 10 * Math.sin(el));
-        scene.add(sun);
-      }
+      if (lit) addLights(T, scene, view);
       const overlay = new T.Group();
       scene.add(overlay);
       surface.current = { mesh, overlay, nx, ny, W, gx, gy, toX, toY, toZ };
@@ -499,44 +771,9 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       put(yName, [ax1 + 1.6 * k, 0, 0], 38);
       if (is3d) put(zName, [ax1 + 0.55 * k, ay1 + 0.2 * k, zh + 0.35 * k], 38);
 
-      // Camera: matplotlib's elev/azim on first show, a mode switch or the proportions toggle. A new
-      // grid otherwise keeps the user's angle and zoom; a longer or shorter floor only rescales the distance.
-      const cam = s.camera as unknown as { fov: number; aspect: number };
-      const hfov = 2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
       // A long floor: back off until its full width fits the view's horizontal field of view.
       const fit = view.trueAspect && is3d ? (BOX * ratio * 0.72) / Math.tan(hfov / 2) : 0;
-      const d = is3d ? Math.max(15, fit) : 13;
-      const framing = `${view.mode}:${view.trueAspect ? 1 : 0}`;
-      const orbit = s.controls as unknown as { target: InstanceType<Three["Vector3"]> };
-      if (lastMode.current === framing && lastFit.current > 0 && d !== lastFit.current) {
-        const off = s.camera.position.clone().sub(orbit.target).multiplyScalar(d / lastFit.current);
-        s.camera.position.copy(orbit.target.clone().add(off));
-        s.controls.update();
-      }
-      lastFit.current = d;
-      home.current = () => {
-        const el = (view.elev * Math.PI) / 180;
-        const az = (view.azim * Math.PI) / 180;
-        const target = new T.Vector3(0, 0, zh / 2);
-        const dir = is3d
-          ? new T.Vector3(Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el))
-          : new T.Vector3(0, -0.0001, 1);
-        s.camera.position.copy(target.clone().addScaledVector(dir, d));
-        (
-          s.controls as unknown as { target: InstanceType<Three["Vector3"]>; enableRotate: boolean }
-        ).target.copy(target);
-        (s.controls as unknown as { enableRotate: boolean }).enableRotate = is3d;
-        s.camera.lookAt(target);
-      };
-      if (lastMode.current !== framing) {
-        lastMode.current = framing;
-        home.current();
-      }
-      if (drawn.current !== grid) {
-        drawn.current = grid;
-        const g = grid;
-        requestAnimationFrame(() => requestAnimationFrame(() => drawnCb.current?.(g)));
-      }
+      finish(is3d, zh, is3d ? Math.max(15, fit) : 13, `${view.mode}:${view.trueAspect ? 1 : 0}`);
     }, [grid, view, ready]);
 
     // Toolbar: what a left-drag does, and auto-spin.
