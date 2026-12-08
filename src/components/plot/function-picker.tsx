@@ -7,7 +7,14 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { api, useBackend } from "@/lib/backend";
-import { type FunctionInfo, type UserFunction, type Validation, validateLatex } from "@/lib/divisor";
+import {
+  type FunctionInfo,
+  plotTypeInfo,
+  type PlotType,
+  type UserFunction,
+  type Validation,
+  validateLatex,
+} from "@/lib/divisor";
 import {
   fetchLabFormula,
   fetchLabFormulas,
@@ -32,25 +39,28 @@ function useDebounced<T>(value: T, ms = 250) {
 }
 
 /** Live validation of the Custom source's LaTeX; null while there's nothing to check yet. */
-export function useLatexValidation(latex: string, enabled: boolean) {
+export function useLatexValidation(latex: string, enabled: boolean, plotType: PlotType = "complex") {
   const ready = useBackend((s) => s.status.state === "ready");
   const debounced = useDebounced(latex, 300);
-  const [result, setResult] = useState<{ latex: string; v: Validation } | null>(null);
+  // θ and φ only parse in the polar types, so a result is for one text under one type.
+  const key = `${plotType}\u0000${latex}`;
+  const [result, setResult] = useState<{ key: string; v: Validation } | null>(null);
   useEffect(() => {
     if (!enabled || !ready || !debounced.trim()) return;
     let stale = false;
-    validateLatex(debounced, true).then(
-      (v) => !stale && setResult({ latex: debounced, v }),
-      (e) => !stale && setResult({ latex: debounced, v: { ok: false, message: String(e), code: "" } }),
+    const k = `${plotType}\u0000${debounced}`;
+    validateLatex(debounced, true, plotType).then(
+      (v) => !stale && setResult({ key: k, v }),
+      (e) => !stale && setResult({ key: k, v: { ok: false, message: String(e), code: "" } }),
     );
     return () => {
       stale = true;
     };
-  }, [debounced, enabled, ready]);
+  }, [debounced, enabled, ready, plotType]);
   // A result for older text is stale; report "checking" until the new one lands.
   return {
-    validation: result?.latex === latex ? result.v : null,
-    checking: result?.latex !== latex,
+    validation: result?.key === key ? result.v : null,
+    checking: result?.key !== key,
     // The last known dialect, kept while the next check runs so the preview doesn't flicker.
     mode: result?.v.mode,
   };
@@ -415,9 +425,12 @@ export function CustomLatexEditor({
 }) {
   const latex = usePlot((s) => s.picker.custom);
   const pick = usePlot((s) => s.pick);
+  const plotType = usePlot((s) => s.params.plot_type);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
-  const canSave = validation?.ok && validation.mode === "term";
+  // Saved functions are terms in z; one written in θ wouldn't mean the same thing in the complex plane.
+  const termOnly = validation?.ok && validation.mode === "term";
+  const canSave = termOnly && plotTypeInfo(plotType).value === "complex";
 
   const save = async () => {
     setSaving(true);
@@ -445,7 +458,7 @@ export function CustomLatexEditor({
         autoCapitalize="off"
         autoComplete="off"
         className="min-h-16 font-mono text-xs"
-        placeholder={String.raw`\Gamma(z)  or a product term like  \beta \frac{x}{k}\sin\left(\frac{\pi z}{k}\right)`}
+        placeholder={plotTypeInfo(plotType).placeholder}
         onChange={(e) => pick({ source: "custom", custom: e.target.value })}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -462,9 +475,11 @@ export function CustomLatexEditor({
           ? "Type a formula."
           : checking || !validation
             ? "Checking…"
-            : validation.ok && !canSave
-              ? `${validation.message}. Only a product term in k can be saved as a function.`
-              : validation.message}
+            : validation.ok && termOnly && !canSave
+              ? `${validation.message}. Save it as a function from the Complex plane type.`
+              : validation.ok && !canSave
+                ? `${validation.message}. Only a product term in k can be saved as a function.`
+                : validation.message}
       </p>
       {canSave && (
         <div className="flex items-center justify-end gap-2">

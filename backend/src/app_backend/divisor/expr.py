@@ -23,6 +23,21 @@ TERM_DEFAULTS = (0.0125, 0.054)
 # A free k, not the k in \kappa or \ker.
 _FREE_K = re.compile(r"(?<![\\A-Za-z])k(?![A-Za-z])")
 
+# Polar plots write their angles as θ and φ; the parsers only know z, x and y. r = f(θ) evaluates with
+# z = x = θ, and r = f(θ, φ) with x = θ, y = φ, so θ maps to z or x and φ to y. (mathlab would read \phi
+# as the golden ratio.)
+_THETA = re.compile(r"\\(?:var)?theta(?![A-Za-z])|θ|ϑ")
+_PHI = re.compile(r"\\(?:var)?phi(?![A-Za-z])|φ|ϕ")
+
+
+def angle_vars(latex: str, plot_type: str = "complex") -> str:
+    """`latex` with θ and φ rewritten to the variables a polar plot evaluates them as."""
+    if plot_type == "polar2d":
+        return _THETA.sub(" z ", latex)
+    if plot_type == "polar3d":
+        return _PHI.sub(" y ", _THETA.sub(" x ", latex))
+    return latex
+
 
 def classify(latex: str) -> tuple[Mode, str]:
     """Which dialect `latex` is, plus a status message. Raises ValueError when neither parses."""
@@ -40,7 +55,8 @@ def classify(latex: str) -> tuple[Mode, str]:
     return "expr", "Expression in z, plotted as is"
 
 
-def custom_spec(latex: str) -> dict:
+def custom_spec(latex: str, plot_type: str = "complex") -> dict:
+    latex = angle_vars(latex, plot_type)
     mode, _ = classify(latex)
     return {"mode": mode, "latex": latex}
 

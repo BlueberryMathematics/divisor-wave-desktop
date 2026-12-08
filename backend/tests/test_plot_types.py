@@ -1,0 +1,139 @@
+import math
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app_backend.app import create_app
+from app_backend.divisor import expr
+from app_backend.divisor.render import PlotRequest, _axis, curve, sphere, surface
+from app_backend.settings import Settings
+
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+TAU = 2 * math.pi
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(Settings(token=TOKEN, data_dir=tmp_path))) as c:
+        yield c
+
+
+def _custom(latex, plot_type, **kw):
+    req = PlotRequest(function="custom", latex=latex, plot_type=plot_type, normalize=False, **kw)
+    return req, expr.custom_spec(latex, plot_type)
+
+
+def test_real_curve_is_f_of_x():
+    req, spec = _custom(r"x^3 - 4x + 1", "real2d", xmin=-3, xmax=3, resolution=0.01)
+    t, W, _ = curve(req, "f", spec)
+    assert np.allclose(W, t**3 - 4 * t + 1)
+
+
+@pytest.mark.parametrize(
+    ("latex", "f"),
+    [
+        (r"\sum_{n=1}^{5}\frac{\sin(n x)}{n}", lambda x: sum(np.sin(n * x) / n for n in range(1, 6))),
+        (r"\prod_{k=1}^{4}\cos\left(\frac{x}{k}\right)", lambda x: np.prod([np.cos(x / k) for k in range(1, 5)], 0)),
+    ],
+)
+def test_real_curve_sums_and_products(latex, f):
+    req, spec = _custom(latex, "real2d", xmin=-6, xmax=6, resolution=0.01)
+    t, W, _ = curve(req, "f", spec)
+    assert np.allclose(W, f(t))
+
+
+def test_library_product_on_the_real_line_matches_the_complex_plot_at_y_0():
+    common = {"function": "2", "normalize": False, "xmin": 2.25, "xmax": 9.25, "resolution": 0.5}
+    t, W, _ = curve(PlotRequest(plot_type="real2d", **common), "f")
+    X, Y, S, _, _ = surface(PlotRequest(ymin=-0.5, ymax=0.25, **common), "f")
+    row = np.flatnonzero(np.isclose(Y[:, 0], 0))[0]
+    assert np.allclose(W[: S.shape[1]], S[row], rtol=1e-6)
+
+
+def test_real_surface_is_f_of_x_and_y():
+    req, spec = _custom(r"x^2 - y^2", "real3d", xmin=-2, xmax=2, ymin=-2, ymax=2, resolution=0.25)
+    X, Y, W, _, _ = surface(req, "f", spec)
+    assert np.allclose(W, X**2 - Y**2)
+
+
+@pytest.mark.parametrize("theta", [r"\theta", r"\vartheta", "θ"])
+def test_polar_curve_reads_theta(theta):
+    req, spec = _custom(rf"1+\sum_{{n=1}}^{{3}}\frac{{\cos(n{theta})}}{{n}}", "polar2d", xmin=0, xmax=TAU, resolution=0.01)
+    t, W, _ = curve(req, "f", spec)
+    assert np.allclose(W, 1 + sum(np.cos(n * t) / n for n in range(1, 4)))
+    assert t[-1] == pytest.approx(TAU)  # the sweep closes
+
+
+def test_polar_surface_reads_theta_and_phi():
+    latex = r"\prod_{n=1}^{2}\left(1+\frac{\cos(n\theta)\sin(n\phi)}{3}\right)"
+    req, spec = _custom(latex, "polar3d", xmin=0, xmax=math.pi, ymin=0, ymax=TAU, resolution=0.1)
+    X, Y, Z, R, _ = sphere(req, "f", spec)
+    TH, PH = np.meshgrid(_axis(0, math.pi, 0.1), _axis(0, TAU, 0.1))
+    want = np.prod([1 + np.cos(n * TH) * np.sin(n * PH) / 3 for n in (1, 2)], 0)
+    assert np.allclose(R, want, atol=1e-6)
+    assert np.allclose(X**2 + Y**2 + Z**2, R**2)
+    assert np.allclose(Z, R * np.cos(TH)) and np.allclose(X, R * np.sin(TH) * np.cos(PH))
+
+
+def test_angle_names_only_rewrite_in_polar_plots():
+    assert expr.angle_vars(r"\theta + \phi", "complex") == r"\theta + \phi"
+    assert expr.angle_vars(r"\cos(\theta)", "polar2d").split() == [r"\cos(", "z", ")"]
+    assert expr.angle_vars(r"\theta\varphi", "polar3d").split() == ["x", "y"]
+    assert expr.angle_vars(r"\thetax", "polar2d") == r"\thetax"  # not a bare \theta
+
+
+def test_curve_resolution_only_counts_one_axis():
+    PlotRequest(function="2", plot_type="real2d", xmin=0, xmax=100, ymin=-100, ymax=100, resolution=0.001)
+    with pytest.raises(ValueError, match="grid points"):
+        PlotRequest(function="2", plot_type="real3d", xmin=0, xmax=100, ymin=-100, ymax=100, resolution=0.01)
+
+
+@pytest.mark.parametrize(
+    ("plot_type", "latex", "region"),
+    [
+        ("real2d", r"\frac{\sin(x)}{x}", {"xmin": -10, "xmax": 10, "resolution": 0.05}),
+        ("real3d", r"\sin(x)\cos(y)", {"xmin": -3, "xmax": 3, "ymin": -3, "ymax": 3, "resolution": 0.25, "mode": "3d"}),
+        ("real3d", r"x y", {"xmin": -3, "xmax": 3, "ymin": -3, "ymax": 3, "resolution": 0.25, "mode": "2d"}),
+        ("polar2d", r"\cos(4\theta)", {"xmin": 0, "xmax": TAU, "resolution": 0.01}),
+        ("polar3d", r"1+\frac{\sin(3\theta)\cos(2\phi)}{2}", {"xmin": 0, "xmax": math.pi, "ymin": 0, "ymax": TAU, "resolution": 0.1}),
+        ("complex", r"\frac{z^2+1}{z-2}", {"xmin": -3, "xmax": 3, "ymin": -3, "ymax": 3, "resolution": 0.25}),
+    ],
+)
+def test_each_plot_type_renders_through_the_api(client, plot_type, latex, region):
+    res = client.post(
+        "/api/plots", headers=AUTH, json={"function": "custom", "latex": latex, "plot_type": plot_type, "normalize": False, **region}
+    )
+    assert res.status_code == 201, res.text
+    assert res.json()["params"]["plot_type"] == plot_type
+
+
+def test_library_functions_render_as_curves(client):
+    for plot_type, region in (("real2d", {"xmin": 2, "xmax": 12}), ("polar2d", {"xmin": 2, "xmax": 12})):
+        res = client.post("/api/plots", headers=AUTH, json={"function": "2", "plot_type": plot_type, "resolution": 0.05, **region})
+        assert res.status_code == 201, res.text
+
+
+def test_validate_knows_the_polar_variables(client):
+    def check(latex, plot_type):
+        return client.post(
+            "/api/functions/validate", headers=AUTH, json={"latex": latex, "expr": True, "plot_type": plot_type}
+        ).json()
+
+    assert check(r"\cos(3\theta)", "polar2d")["ok"]
+    assert check(r"\cos(\theta)\sin(\phi)", "polar3d")["ok"]
+    assert check(r"\sin\left(\frac{\pi \theta}{k}\right)", "polar2d")["mode"] == "term"
+
+
+def test_gpu_grid_carries_axis_names_and_refuses_non_surfaces(client):
+    body = {"function": "custom", "latex": "x y", "normalize": False, "xmin": -1, "xmax": 1, "ymin": -1, "ymax": 1, "resolution": 0.25}
+    res = client.post("/api/grid", headers=AUTH, json={**body, "plot_type": "real3d"})
+    assert res.status_code == 200
+    n = int.from_bytes(res.content[:4], "little")
+    assert b'"axes": ["x", "y", "z = f(x, y)"]' in res.content[4 : 4 + n]
+    assert client.post("/api/grid", headers=AUTH, json={**body, "plot_type": "polar2d"}).status_code == 422
+
+
+def test_old_plots_default_to_complex():
+    assert PlotRequest(function="2").plot_type == "complex"

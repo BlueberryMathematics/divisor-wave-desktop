@@ -12,8 +12,94 @@ export interface FunctionInfo {
 
 export type Colormap = "prism" | "jet" | "plasma" | "viridis" | "magma";
 
+/** What is plotted against what. Mirrors `PlotType` in backend/src/app_backend/divisor/render.py. */
+export type PlotType = "complex" | "real2d" | "real3d" | "polar2d" | "polar3d";
+
+export interface PlotTypeInfo {
+  value: PlotType;
+  label: string;
+  /** The formula's form, shown under the picker. */
+  form: string;
+  hint: string;
+  /** One variable (a curve) or two (a surface). */
+  curve: boolean;
+  /** Drawn as a height over (x, y): the GPU renderer, 2D heatmap and Green's theorem apply. */
+  heightField: boolean;
+  /** Region labels: first axis, then second (absent for a curve). */
+  axes: [string, string?];
+  /** Applied when switching to this type, so the region fits its variables. */
+  region: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution">;
+  placeholder: string;
+}
+
+const PI = Math.PI;
+const round = (v: number) => Number(v.toFixed(4));
+
+export const PLOT_TYPES: PlotTypeInfo[] = [
+  {
+    value: "complex",
+    label: "Complex plane",
+    form: "|f(z)|, z = x + iy",
+    hint: "The surface over the complex plane: write z, or x and y for its real and imaginary parts.",
+    curve: false,
+    heightField: true,
+    axes: ["Re", "Im"],
+    region: { xmin: 2, xmax: 20, ymin: -5, ymax: 5, resolution: 0.15 },
+    placeholder: String.raw`\Gamma(z)  or a product term like  \beta \frac{x}{k}\sin\left(\frac{\pi z}{k}\right)`,
+  },
+  {
+    value: "real2d",
+    label: "Real curve",
+    form: "y = f(x)",
+    hint: "A function of one real variable x, drawn as a curve. Library products use z = x.",
+    curve: true,
+    heightField: false,
+    axes: ["x"],
+    region: { xmin: 2, xmax: 20, ymin: -5, ymax: 5, resolution: 0.005 },
+    placeholder: String.raw`\sin(x)  or  \sum_{n=1}^{10} \frac{\sin(n x)}{n}`,
+  },
+  {
+    value: "real3d",
+    label: "Real surface",
+    form: "z = f(x, y)",
+    hint: "A function of two real variables x and y, drawn as a height over the (x, y) plane.",
+    curve: false,
+    heightField: true,
+    axes: ["x", "y"],
+    region: { xmin: -5, xmax: 5, ymin: -5, ymax: 5, resolution: 0.05 },
+    placeholder: String.raw`x^2 - y^2  or  \prod_{k=1}^{3}\cos(k x)\cos(k y)`,
+  },
+  {
+    value: "polar2d",
+    label: "Polar curve",
+    form: "r = f(θ)",
+    hint: "Radius as a function of the angle θ (radians). Write \\theta; library products use z = θ.",
+    curve: true,
+    heightField: false,
+    axes: ["θ"],
+    region: { xmin: 0, xmax: round(2 * PI), ymin: -5, ymax: 5, resolution: 0.002 },
+    placeholder: String.raw`\cos(4\theta)  or  1 + \sum_{n=1}^{6}\frac{\cos(n\theta)}{n}`,
+  },
+  {
+    value: "polar3d",
+    label: "Spherical surface",
+    form: "r = f(θ, φ)",
+    hint: "Radius over the sphere: θ from the z axis (0 to π), φ around it (0 to 2π). Write \\theta and \\phi.",
+    curve: false,
+    heightField: false,
+    axes: ["θ", "φ"],
+    region: { xmin: 0, xmax: round(PI), ymin: 0, ymax: round(2 * PI), resolution: 0.03 },
+    placeholder: String.raw`1 + \frac{1}{2}\sin(3\theta)\cos(2\phi)`,
+  },
+];
+
+export const plotTypeInfo = (t: PlotType | undefined) =>
+  PLOT_TYPES.find((p) => p.value === (t ?? "complex")) ?? (PLOT_TYPES[0] as PlotTypeInfo);
+
 /** Mirrors `PlotRequest` in backend/src/app_backend/divisor/render.py. */
 export interface PlotParams {
+  /** Absent on plots saved before plot types: those are all "complex". */
+  plot_type?: PlotType;
   /** A library or user id, "custom" (plots `latex`), or "lab:<id>". */
   function: string;
   latex: string | null;
@@ -100,9 +186,11 @@ export const activePreset = (p: Pick<PlotParams, "height" | "lighting">) =>
 
 /** Short label for the view settings a plot was made with, e.g. "Γ · H3 · lit". */
 export function viewSummary(
-  p: Pick<PlotParams, "mode" | "normalize" | "scale" | "height" | "lighting">,
+  p: Pick<PlotParams, "mode" | "normalize" | "scale" | "height" | "lighting" | "plot_type">,
 ): string {
   const scale = { raw: "Raw", gamma: "Γ", log: "Log", soft: "Soft cap" }[scaleChoice(p)];
+  const info = plotTypeInfo(p.plot_type);
+  if (info.value !== "complex") return `${info.form} · ${scale}`;
   if (p.mode !== "3d") return scale;
   return [scale, p.height !== 1 ? `H${p.height}` : "", p.lighting ? "lit" : ""].filter(Boolean).join(" · ");
 }
@@ -144,6 +232,7 @@ export interface Coefficients {
 export const COLORMAPS: Colormap[] = ["viridis", "plasma", "magma", "jet", "prism"];
 
 export const DEFAULT_PARAMS: PlotParams = {
+  plot_type: "complex",
   function: "2",
   latex: null,
   mode: "3d",
@@ -170,9 +259,12 @@ export const DEFAULT_PARAMS: PlotParams = {
 /** Same cap as the backend's MAX_POINTS, so the form can say so before sending. */
 export const MAX_POINTS = 400_000;
 
-export function gridPoints(p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution">): number {
+export function gridPoints(
+  p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution" | "plot_type">,
+): number {
   if (p.resolution <= 0) return Number.POSITIVE_INFINITY;
-  return Math.max(0, (p.xmax - p.xmin) / p.resolution) * Math.max(0, (p.ymax - p.ymin) / p.resolution);
+  const along = Math.max(0, (p.xmax - p.xmin) / p.resolution);
+  return plotTypeInfo(p.plot_type).curve ? along : along * Math.max(0, (p.ymax - p.ymin) / p.resolution);
 }
 
 /** Files a GPU render in the gallery: the PNG, and with `grid` (the raw `/api/grid` bytes) a live 3D plot. */
@@ -227,8 +319,11 @@ export const fitCoefficients = (p: PlotParams) =>
   });
 
 /** `expr` also accepts whole expressions in z, not just product terms in k. */
-export const validateLatex = (latex: string, expr = false) =>
-  api<Validation>("/api/functions/validate", { method: "POST", body: JSON.stringify({ latex, expr }) });
+export const validateLatex = (latex: string, expr = false, plot_type: PlotType = "complex") =>
+  api<Validation>("/api/functions/validate", {
+    method: "POST",
+    body: JSON.stringify({ latex, expr, plot_type }),
+  });
 
 /** Loads `path` once the backend is ready; `reload` fetches it again. */
 export function useApi<T>(path: string) {
@@ -252,7 +347,10 @@ export function useApi<T>(path: string) {
 }
 
 /** An object URL for a plot's PNG. Images need the auth header, so they can't be plain `src` URLs. */
-export function usePlotImage(plotId: string | null, opts: { thumb?: boolean; enabled?: boolean } = {}): string | null {
+export function usePlotImage(
+  plotId: string | null,
+  opts: { thumb?: boolean; enabled?: boolean } = {},
+): string | null {
   const { thumb = false, enabled = true } = opts;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {

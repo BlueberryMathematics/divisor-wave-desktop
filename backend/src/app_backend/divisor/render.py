@@ -1,4 +1,4 @@
-"""Renders a function's surface over a region of the complex plane to PNG."""
+"""Renders a function to PNG: a surface over the complex plane, a real curve or surface, or a polar one."""
 
 import io
 import json
@@ -7,7 +7,8 @@ from typing import Literal, get_args
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LightSource
+from matplotlib.collections import LineCollection
+from matplotlib.colors import LightSource, Normalize
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from pydantic import BaseModel, Field, model_validator
@@ -57,12 +58,22 @@ COLORMAPS = get_args(Colormap)
 # Each point is one Python call on the scalar fallback path, so cap the grid size.
 MAX_POINTS = 400_000
 
+# complex: |f(z)| over z = x + iy. real2d: y = f(x). real3d: z = f(x, y). polar2d: r = f(θ), with θ over
+# [xmin, xmax]. polar3d: r = f(θ, φ), θ (from the z axis) over [xmin, xmax] and φ over [ymin, ymax].
+PlotType = Literal["complex", "real2d", "real3d", "polar2d", "polar3d"]
+CURVES = ("real2d", "polar2d")
+# Drawn as a height field over (x, y), so the GPU renderer can show them too.
+HEIGHT_FIELDS = ("complex", "real3d")
+AXES = {"complex": ("Real Axis", "Imaginary Axis", "Value"), "real3d": ("x", "y", "z = f(x, y)")}
+TYPE_TAGS = {"real2d": "[y = f(x)]", "real3d": "[z = f(x, y)]", "polar2d": "[r = f(θ)]", "polar3d": "[r = f(θ, φ)]"}
+
 
 class PlotRequest(BaseModel):
     # A library or user id, "custom" (plots `latex`), or "lab:<id>" (a lab formula).
     function: str
     # Kept on lab plots too, so the gallery shows what was plotted even if the lab row changes.
     latex: str | None = Field(default=None, max_length=4000)
+    plot_type: PlotType = "complex"
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
     # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
@@ -109,7 +120,9 @@ class PlotRequest(BaseModel):
     def _check_region(self) -> "PlotRequest":
         if self.xmax <= self.xmin or self.ymax <= self.ymin:
             raise ValueError("Each range needs max > min")
-        points = ((self.xmax - self.xmin) / self.resolution) * ((self.ymax - self.ymin) / self.resolution)
+        points = (self.xmax - self.xmin) / self.resolution
+        if self.plot_type not in CURVES:
+            points *= (self.ymax - self.ymin) / self.resolution
         if points > MAX_POINTS:
             raise ValueError(f"{points:,.0f} grid points; raise the resolution step (max {MAX_POINTS:,})")
         return self
@@ -146,6 +159,8 @@ def norm_flag(req: PlotRequest) -> str:
 
 def title_for(req: PlotRequest, name: str) -> str:
     parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
+    if req.plot_type in TYPE_TAGS:
+        parts.insert(1, TYPE_TAGS[req.plot_type])
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
     if any(coeffs):
         parts.append("[" + ", ".join(c for c in coeffs if c) + "]")
@@ -153,9 +168,13 @@ def title_for(req: PlotRequest, name: str) -> str:
         parts.append("+col-norm")
     if req.power_stretch < 1.0:
         parts.append(f"p={req.power_stretch:.2f}")
-    if req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y":
+    if _gamma_colors(req):
         parts.append("[Γ colors]")
     return "  ".join(parts)
+
+
+def _gamma_colors(req: PlotRequest) -> bool:
+    return req.plot_type in HEIGHT_FIELDS and req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y"
 
 
 def _grid(req: PlotRequest, formula: dict | None, X: np.ndarray, Y: np.ndarray, flag: str) -> np.ndarray:
@@ -188,21 +207,46 @@ def surface(req: PlotRequest, name: str, formula: dict | None = None):
     """The grid both renderers draw: (X, Y, W, G or None, title). `formula` is a spec from expr.custom_spec /
     lab_spec; without one, `req.function` is a library id."""
     xs, ys = np.arange(req.xmin, req.xmax, req.resolution), np.arange(req.ymin, req.ymax, req.resolution)
-    if req.adaptive:
+    if req.adaptive and req.plot_type == "complex":
         xs, ys = adaptive_axes(req, formula, xs, ys)
     X, Y = np.meshgrid(xs, ys)
     W = _grid(req, formula, X, Y, norm_flag(req))
     # Γ pattern: the Γ-normalized surface's colors painted onto this one, so its bands follow the real shape.
-    gamma_colors = req.mode == "3d" and req.color_by == "gamma" and norm_flag(req) != "Y"
-    G = _grid(req, formula, X, Y, "Y") if gamma_colors else None
+    G = _grid(req, formula, X, Y, "Y") if _gamma_colors(req) else None
+    W, title = _shaped(req, name, W)
+    return X, Y, W, G, title
+
+
+def _axis(lo: float, hi: float, step: float) -> np.ndarray:
+    """lo to hi in steps of `step`, hi included, so a polar sweep closes."""
+    return np.linspace(lo, hi, max(2, int(round((hi - lo) / step)) + 1))
+
+
+def _shaped(req: PlotRequest, name: str, W: np.ndarray) -> tuple[np.ndarray, str]:
+    """Scale, then cap the poles; returns the values and the title saying what was done."""
     W = apply_scale(W, req.scale)
     # Log already tames poles; capping it would hide exactly the heights the scale is there to show.
     if req.scale == "log":
         W, clipped = np.where(np.isfinite(W), W, np.max(W[np.isfinite(W)], initial=0)), None
     else:
         W, clipped = clip_spikes(W)
-    title = title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
-    return X, Y, W, G, title
+    return W, title_for(req, name) + (f"  [clipped at {clipped:.3g}]" if clipped is not None else "")
+
+
+def curve(req: PlotRequest, name: str, formula: dict | None = None):
+    """(t, W, title) for a curve: y = f(x) over x, or r = f(θ) over θ, both evaluated on the real line."""
+    t = _axis(req.xmin, req.xmax, req.resolution)
+    T = t[None, :]
+    W = _grid(req, formula, T, np.zeros_like(T), norm_flag(req))[0]
+    W, title = _shaped(req, name, W)
+    return t, W, title
+
+
+def sphere(req: PlotRequest, name: str, formula: dict | None = None):
+    """(X, Y, Z, R, title) for r = f(θ, φ): θ measured from the z axis, φ around it."""
+    TH, PH = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, req.resolution))
+    R, title = _shaped(req, name, _grid(req, formula, TH, PH, norm_flag(req)))
+    return R * np.sin(TH) * np.cos(PH), R * np.sin(TH) * np.sin(PH), R * np.cos(TH), R, title
 
 
 ADAPT_GAIN = 12.0
@@ -385,6 +429,8 @@ def integer_flux(req: PlotRequest, formula: dict | None = None, samples: int = 3
 def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
     """The grid for the GPU renderer: a little-endian u32 header length, a JSON header, then float32 W
     (and G after it when present), row-major ny x nx."""
+    if req.plot_type not in HEIGHT_FIELDS:
+        raise ValueError(f"The GPU renderer draws surfaces over (x, y); {req.plot_type} plots render with matplotlib")
     X, Y, W, G, title = surface(req, name, formula)
     W = np.nan_to_num(W.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
     ramp = np.linspace(0, 1, 256)
@@ -399,6 +445,7 @@ def surface_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> b
         "gamma": G is not None,
         "log": req.scale == "log",
         "luts": luts,
+        "axes": AXES[req.plot_type],
     }
     if req.adaptive:
         head |= {"xs": X[0].astype(float).round(6).tolist(), "ys": Y[:, 0].astype(float).round(6).tolist()}
@@ -457,8 +504,95 @@ def floor_ratio(xspan: float, yspan: float) -> float:
     return float(np.clip(xspan / yspan, 1 / 8, 8)) if yspan > 0 else 1.0
 
 
+def _png(fig) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def _colored_line(ax, u: np.ndarray, v: np.ndarray, c: np.ndarray, cmap) -> LineCollection:
+    """The curve (u, v) as segments colored by c, so the colormap reads along it."""
+    pts = np.column_stack([u, v]).reshape(-1, 1, 2)
+    lc = LineCollection(np.concatenate([pts[:-1], pts[1:]], axis=1), cmap=cmap, linewidths=1.6)
+    lo, hi = float(np.min(c)), float(np.max(c))
+    lc.set_norm(Normalize(lo, hi if hi > lo else lo + 1))
+    lc.set_array(0.5 * (c[:-1] + c[1:]))
+    ax.add_collection(lc)
+    return lc
+
+
+def _colorbar(fig, ax, mappable, req: PlotRequest, label: str, **kw) -> None:
+    bar = fig.colorbar(mappable, ax=ax, label=label, **kw)
+    if req.scale == "log":
+        bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
+
+
+def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    t, W, title = curve(req, name, formula)
+    cmap = plt.get_cmap(req.colormap)
+    with plt.style.context("dark_background"):
+        if req.plot_type == "polar2d":
+            fig = plt.figure(figsize=(10, 9))
+            ax = fig.add_subplot(111, projection="polar")
+            # A negative r is drawn on the opposite side, as in the usual polar convention.
+            lc = _colored_line(ax, np.where(W < 0, t + np.pi, t), np.abs(W), W, cmap)
+            ax.set_rlim(0, max(float(np.max(np.abs(W))), 1e-9) * 1.05)
+            _colorbar(fig, ax, lc, req, "r", pad=0.1, shrink=0.8)
+        else:
+            fig, ax = plt.subplots(figsize=(14, 6.5))
+            lc = _colored_line(ax, t, W, W, cmap)
+            ax.set_xlim(t[0], t[-1])
+            lo, hi = float(np.min(W)), float(np.max(W))
+            pad = 0.05 * (hi - lo) or 0.5
+            ax.set_ylim(lo - pad, hi + pad)
+            ax.grid(alpha=0.2)
+            ax.set_xlabel("x")
+            ax.set_ylabel("y = f(x)")
+            if req.scale == "log":
+                ax.yaxis.set_major_formatter(_LOG_TICKS)
+            _colorbar(fig, ax, lc, req, "y", pad=0.01)
+        ax.set_title(title)
+        return _png(fig)
+
+
+def render_sphere_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    X, Y, Z, R, title = sphere(req, name, formula)
+    cmap = plt.get_cmap(req.colormap)
+    with plt.style.context("dark_background"):
+        fig = plt.figure(figsize=(12, 11))
+        ax = fig.add_subplot(111, projection="3d")
+        ax.view_init(elev=req.elev, azim=req.azim)
+        lo, hi = float(np.min(R)), float(np.max(R))
+        norm = Normalize(lo, hi if hi > lo else lo + 1)
+        rgb = cmap(norm(R))[..., :3]
+        if req.lighting:
+            light = LightSource(azdeg=req.light_azim, altdeg=req.light_elev)
+            rgb = light.shade_rgb(rgb, R, blend_mode="soft", vert_exag=0.3)
+            rgb = 1 - (1 - np.clip(rgb, 0, 1)) ** req.light_strength
+        ax.plot_surface(X, Y, Z, rstride=1, cstride=1, facecolors=rgb, shade=False, linewidth=0, antialiased=False)
+        # Equal axes, so a sphere looks round.
+        half = max(float(np.ptp(a)) for a in (X, Y, Z)) / 2 or 1.0
+        for a, setlim in ((X, ax.set_xlim), (Y, ax.set_ylim), (Z, ax.set_zlim)):
+            mid = (float(np.max(a)) + float(np.min(a))) / 2
+            setlim(mid - half, mid + half)
+        ax.set_box_aspect((1, 1, 1))
+        ax.set_xlabel("x")
+        ax.set_ylabel("y")
+        ax.set_zlabel("z")
+        mappable = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
+        _colorbar(fig, ax, mappable, req, "r", shrink=0.6, pad=0.08)
+        ax.set_title(title)
+        return _png(fig)
+
+
 def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    if req.plot_type in CURVES:
+        return render_curve_png(req, name, formula)
+    if req.plot_type == "polar3d":
+        return render_sphere_png(req, name, formula)
     X, Y, W, G, title = surface(req, name, formula)
+    xlabel, ylabel, zlabel = AXES[req.plot_type]
     cmap = plt.get_cmap(req.colormap)
 
     with plt.style.context("dark_background"):
@@ -470,7 +604,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
             ax.set_aspect("equal", adjustable="box")
             # A colorbar axis exactly as tall as the plot.
             cax = make_axes_locatable(ax).append_axes("right", size="2.5%", pad=0.1)
-            bar = fig.colorbar(mesh, cax=cax, label="Value")
+            bar = fig.colorbar(mesh, cax=cax, label=zlabel)
             if req.scale == "log":
                 bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
         else:
@@ -499,17 +633,13 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=shaded, shade=False, linewidth=0)
             else:
                 ax.plot_surface(X, Y, W, rstride=1, cstride=1, cmap=cmap)
-            ax.set_zlabel("Value", labelpad=12)
+            ax.set_zlabel(zlabel, labelpad=12)
             if req.scale == "log":
                 ax.zaxis.set_major_formatter(_LOG_TICKS)
-        ax.set_xlabel("Real Axis", labelpad=14 if req.mode == "3d" else 4)
-        ax.set_ylabel("Imaginary Axis")
+        ax.set_xlabel(xlabel, labelpad=14 if req.mode == "3d" else 4)
+        ax.set_ylabel(ylabel)
         ax.set_title(title)
-
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
-        plt.close(fig)
-    return buf.getvalue()
+        return _png(fig)
 
 
 def clip_spikes(W: np.ndarray) -> tuple[np.ndarray, float | None]:

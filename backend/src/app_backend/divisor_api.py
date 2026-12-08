@@ -13,6 +13,7 @@ from .divisor.render import (
     FUNCTION_NAMES,
     Coefficients,
     PlotRequest,
+    PlotType,
     auto_coefficients,
     integer_flux,
     shrink_grid,
@@ -44,6 +45,8 @@ class LatexIn(BaseModel):
     latex: str = Field(min_length=1, max_length=2000)
     # Also accept whole expressions (the Plot page's Custom source), not just product terms.
     expr: bool = False
+    # Polar plots write their variables as θ and φ.
+    plot_type: PlotType = "complex"
 
 
 class CoefficientsRequest(BaseModel):
@@ -54,6 +57,7 @@ class CoefficientsRequest(BaseModel):
     xmax: float = 20.0
     ymin: float = -5.0
     ymax: float = 5.0
+    plot_type: PlotType = "complex"
 
 
 def divisor_router(settings: Settings) -> APIRouter:
@@ -85,13 +89,13 @@ def divisor_router(settings: Settings) -> APIRouter:
         ltn = LatexToNumpy()
         if req.expr:
             try:
-                mode, message = expr.classify(req.latex)
+                mode, message = expr.classify(expr.angle_vars(req.latex, req.plot_type))
             except ValueError as exc:
                 return Validation(ok=False, message=str(exc))
             return Validation(
                 ok=True,
                 message=message,
-                code=ltn.compile_term(req.latex) if mode == "term" else "",
+                code=ltn.compile_term(expr.angle_vars(req.latex, req.plot_type)) if mode == "term" else "",
                 mode=mode,
             )
         ok, message = ltn.validate(req.latex)
@@ -131,13 +135,13 @@ def divisor_router(settings: Settings) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such function")
         _reload()
 
-    def resolve(function: str, latex: str | None) -> tuple[str, dict | None, str | None]:
+    def resolve(function: str, latex: str | None, plot_type: str = "complex") -> tuple[str, dict | None, str | None]:
         """(title, formula spec or None for a library id, latex to record)."""
         if function == "custom":
             if not latex:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Custom plots need latex")
             try:
-                return "Custom formula", expr.custom_spec(latex), latex
+                return "Custom formula", expr.custom_spec(latex, plot_type), latex
             except ValueError as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
         if function.startswith("lab:"):
@@ -153,7 +157,7 @@ def divisor_router(settings: Settings) -> APIRouter:
 
     @api.post("/plots", status_code=status.HTTP_201_CREATED)
     async def create_plot(req: PlotRequest) -> Plot:
-        name, formula, latex = resolve(req.function, req.latex)
+        name, formula, latex = resolve(req.function, req.latex, req.plot_type)
         req = req.model_copy(update={"latex": latex})
         async with render_lock:
             try:
@@ -167,7 +171,7 @@ def divisor_router(settings: Settings) -> APIRouter:
     @api.post("/grid")
     def plot_grid(req: PlotRequest) -> Response:
         """The same surface a matplotlib render draws, as raw floats for the GPU renderer."""
-        name, formula, _ = resolve(req.function, req.latex)
+        name, formula, _ = resolve(req.function, req.latex, req.plot_type)
         try:
             return Response(surface_bytes(req, name, formula), media_type="application/octet-stream")
         except Exception as exc:
@@ -176,7 +180,7 @@ def divisor_router(settings: Settings) -> APIRouter:
     @api.post("/flux")
     def plot_flux(req: PlotRequest) -> dict:
         """Green's theorem at each integer for the plotted function: flux of ln|f| out of a small disk."""
-        _, formula, _ = resolve(req.function, req.latex)
+        _, formula, _ = resolve(req.function, req.latex, req.plot_type)
         try:
             return integer_flux(req, formula)
         except Exception as exc:
@@ -206,7 +210,7 @@ def divisor_router(settings: Settings) -> APIRouter:
                 blob = shrink_grid(await grid.read())
             except (ValueError, KeyError, TypeError) as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Bad grid: {exc}") from exc
-        name, _, latex = resolve(req.function, req.latex)
+        name, _, latex = resolve(req.function, req.latex, req.plot_type)
         return plots.add(png, name, req.model_copy(update={"latex": latex}), blob)
 
     @api.get("/plots/{plot_id}/grid")
@@ -217,7 +221,7 @@ def divisor_router(settings: Settings) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No GPU plot")
         blob = plots.grid(plot_id)
         if blob is None:
-            name, formula, _ = resolve(plot.params.function, plot.params.latex)
+            name, formula, _ = resolve(plot.params.function, plot.params.latex, plot.params.plot_type)
             try:
                 blob = surface_bytes(plot.params, name, formula)
             except Exception as exc:
@@ -295,7 +299,7 @@ def divisor_router(settings: Settings) -> APIRouter:
 
     @api.post("/coefficients")
     async def coefficients(req: CoefficientsRequest) -> Coefficients:
-        _, formula, _ = resolve(req.function, req.latex)
+        _, formula, _ = resolve(req.function, req.latex, req.plot_type)
         if formula is not None:
             fitted = await asyncio.to_thread(expr.fit, formula, req.xmin, req.xmax, req.ymin, req.ymax)
             if fitted is None:

@@ -494,9 +494,10 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       for (const x of xt) put(fmt(x, false), [toX(x), ay0 - 0.32 * k, 0]);
       for (const y of yt) put(fmt(y, false), [ax1 + 0.42 * k, toY(y), 0]);
       for (const z of zt) put(fmt(z, grid.log), [ax1 + 0.35 * k, ay1 + 0.1 * k, toZ(z)]);
-      put("Real Axis", [0, ay0 - 0.85 * k, 0], 38);
-      put("Imaginary Axis", [ax1 + 1.6 * k, 0, 0], 38);
-      if (is3d) put("Value", [ax1 + 0.55 * k, ay1 + 0.2 * k, zh + 0.35 * k], 38);
+      const [xName, yName, zName] = grid.axes ?? ["Real Axis", "Imaginary Axis", "Value"];
+      put(xName, [0, ay0 - 0.85 * k, 0], 38);
+      put(yName, [ax1 + 1.6 * k, 0, 0], 38);
+      if (is3d) put(zName, [ax1 + 0.55 * k, ay1 + 0.2 * k, zh + 0.35 * k], 38);
 
       // Camera: matplotlib's elev/azim on first show, a mode switch or the proportions toggle. A new
       // grid otherwise keeps the user's angle and zoom; a longer or shorter floor only rescales the distance.

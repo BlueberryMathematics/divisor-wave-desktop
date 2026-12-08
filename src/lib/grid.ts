@@ -11,6 +11,8 @@ export interface Grid {
   xs?: number[];
   ys?: number[];
   title: string;
+  /** Axis names, x then y then height. Older saved grids have none: the complex plane's. */
+  axes?: [string, string, string];
   log: boolean;
   luts: Record<Colormap, number[]>;
   /** Heights, row-major ny x nx (row = Im, column = Re). */

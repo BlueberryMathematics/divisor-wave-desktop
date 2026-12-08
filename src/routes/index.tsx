@@ -44,6 +44,9 @@ import {
   type IntegerFlux,
   gridPoints,
   MAX_POINTS,
+  PLOT_TYPES,
+  type PlotType,
+  plotTypeInfo,
   renderPlot,
   SCALE_CHOICES,
   saveSnapshot,
@@ -71,7 +74,15 @@ function PlotPage() {
   const [grid, setGrid] = useState<Grid | null>(null);
   const [saving, setSaving] = useState(false);
   const gpuRef = useRef<GpuPlotHandle>(null);
-  const gpu = params.renderer === "gpu";
+  const info = plotTypeInfo(params.plot_type);
+  const isComplex = info.value === "complex";
+  // Curves and spheres render with matplotlib only: the GPU renderer draws heights over (x, y).
+  const gpu = params.renderer === "gpu" && info.heightField;
+  const show3d = info.heightField ? params.mode === "3d" : info.value === "polar3d";
+  const setPlotType = (t: PlotType) => {
+    if (t === info.value) return;
+    set({ plot_type: t, ...plotTypeInfo(t).region });
+  };
   // The saved camera of the gallery plot on screen, the plot id the grid belongs to, and a fresh
   // render waiting to be filed in the gallery once it's drawn.
   const [savedCamera, setSavedCamera] = useState<number[] | null>(null);
@@ -106,7 +117,7 @@ function PlotPage() {
 
   const selected = picker.source === "library" ? functions?.find((f) => f.id === params.function) : undefined;
   const custom = picker.source === "custom";
-  const { validation, checking, mode } = useLatexValidation(picker.custom, custom);
+  const { validation, checking, mode } = useLatexValidation(picker.custom, custom, info.value);
   const shown = {
     library: { title: selected?.name, latex: selected ? selected.latex || selected.term : "" },
     custom: {
@@ -123,9 +134,20 @@ function PlotPage() {
     },
   }[picker.source];
   // Green's theorem at the integers: recomputed when the function, region or disk changes, not the view.
-  const fluxKey = params.green
-    ? JSON.stringify([params.function, params.latex, params.xmin, params.xmax, params.ymin, params.ymax, params.m, params.beta, params.green_eps])
-    : null;
+  const fluxKey =
+    params.green && isComplex
+      ? JSON.stringify([
+          params.function,
+          params.latex,
+          params.xmin,
+          params.xmax,
+          params.ymin,
+          params.ymax,
+          params.m,
+          params.beta,
+          params.green_eps,
+        ])
+      : null;
   useEffect(() => {
     if (!fluxKey) return setFlux(null);
     let cancelled = false;
@@ -142,7 +164,7 @@ function PlotPage() {
   const nothing = !selection(picker) || (custom && validation?.ok === false);
   const points = gridPoints(params);
   const tooBig = points > MAX_POINTS;
-  const badRange = params.xmax <= params.xmin || params.ymax <= params.ymin;
+  const badRange = params.xmax <= params.xmin || (!info.curve && params.ymax <= params.ymin);
 
   const [started, setStarted] = useState<{ at: number; expected: number | null } | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -239,7 +261,7 @@ function PlotPage() {
     <Page
       fill
       title={shown.title ?? "Plot"}
-      description={`${params.mode.toUpperCase()} · ${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
+      description={`${info.label}: ${info.form} · ${info.heightField ? `${params.mode.toUpperCase()} · ` : ""}${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
         busy ? (
           <div className="flex items-center gap-3">
@@ -300,7 +322,10 @@ function PlotPage() {
             <CopyButton
               text={shown.latex}
               label="Copy LaTeX"
-              className={cn("absolute right-2", formulaView === "full" ? "top-2" : "top-1/2 -translate-y-1/2")}
+              className={cn(
+                "absolute right-2",
+                formulaView === "full" ? "top-2" : "top-1/2 -translate-y-1/2",
+              )}
             />
           )}
           {shown.latex.trim() ? (
@@ -380,6 +405,27 @@ function PlotPage() {
       )}
 
       <Inspector>
+        <InspectorSection title="Plot type">
+          <Select
+            items={PLOT_TYPES.map((t) => ({ value: t.value, label: `${t.label} · ${t.form}` }))}
+            value={info.value}
+            onValueChange={(v) => v && setPlotType(v as PlotType)}
+          >
+            <SelectTrigger size="sm" className="w-full" aria-label="Plot type" />
+            <SelectContent>
+              {PLOT_TYPES.map((t) => (
+                <SelectItem key={t.value} value={t.value}>
+                  <span className="flex w-full items-baseline justify-between gap-3">
+                    <span>{t.label}</span>
+                    <span className="font-mono text-xs text-ink-muted">{t.form}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-ink-muted text-xs">{info.hint}</p>
+        </InspectorSection>
+
         <InspectorSection title="Function">
           {formulaView === "hidden" && shown.latex.trim() && (
             <div className="tex-color flex items-start gap-1 overflow-x-auto rounded-area border bg-surface-raised p-1 text-ink [&_.katex-display]:m-0 [&_.katex]:text-[0.75em]!">
@@ -409,34 +455,38 @@ function PlotPage() {
         </InspectorSection>
 
         <InspectorSection title="View">
-          <Field>
-            <FieldLabel>Renderer</FieldLabel>
+          {info.heightField && (
+            <Field>
+              <FieldLabel>Renderer</FieldLabel>
+              <SegmentedControl
+                size="sm"
+                aria-label="Renderer"
+                value={params.renderer}
+                onValueChange={(renderer) => set({ renderer })}
+                options={[
+                  { value: "matplotlib", label: "matplotlib" },
+                  { value: "gpu", label: "GPU" },
+                ]}
+              />
+              <p className="text-ink-muted text-xs">
+                {gpu
+                  ? "Same grid, drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
+                  : "A PNG rendered by the backend."}
+              </p>
+            </Field>
+          )}
+          {info.heightField && (
             <SegmentedControl
               size="sm"
-              aria-label="Renderer"
-              value={params.renderer}
-              onValueChange={(renderer) => set({ renderer })}
+              aria-label="Plot mode"
+              value={params.mode}
+              onValueChange={(mode) => set({ mode })}
               options={[
-                { value: "matplotlib", label: "matplotlib" },
-                { value: "gpu", label: "GPU" },
+                { value: "3d", label: "3D surface" },
+                { value: "2d", label: "2D heatmap" },
               ]}
             />
-            <p className="text-ink-muted text-xs">
-              {gpu
-                ? "Same grid, drawn on the GPU: drag to orbit, scroll to zoom. Colormap, height and lighting change live."
-                : "A PNG rendered by the backend."}
-            </p>
-          </Field>
-          <SegmentedControl
-            size="sm"
-            aria-label="Plot mode"
-            value={params.mode}
-            onValueChange={(mode) => set({ mode })}
-            options={[
-              { value: "3d", label: "3D surface" },
-              { value: "2d", label: "2D heatmap" },
-            ]}
-          />
+          )}
           <Field>
             <FieldLabel>Colormap</FieldLabel>
             <Select
@@ -454,20 +504,22 @@ function PlotPage() {
               </SelectContent>
             </Select>
           </Field>
-          {params.mode === "3d" && (
+          {show3d && (
             <>
-              <div className="flex flex-wrap gap-1.5">
-                {VIEW_PRESETS.map((v) => (
-                  <Button
-                    key={v.id}
-                    size="sm"
-                    variant={activePreset(params) === v.id ? "primary" : "secondary"}
-                    onClick={() => set(v.patch)}
-                  >
-                    {v.label}
-                  </Button>
-                ))}
-              </div>
+              {info.heightField && (
+                <div className="flex flex-wrap gap-1.5">
+                  {VIEW_PRESETS.map((v) => (
+                    <Button
+                      key={v.id}
+                      size="sm"
+                      variant={activePreset(params) === v.id ? "primary" : "secondary"}
+                      onClick={() => set(v.patch)}
+                    >
+                      {v.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
               <SliderRow
                 label="Elevation"
                 value={params.elev}
@@ -482,14 +534,16 @@ function PlotPage() {
                 max={180}
                 onChange={(azim) => set({ azim })}
               />
-              <SliderRow
-                label="Height"
-                value={params.height}
-                min={0.25}
-                max={6}
-                step={0.25}
-                onChange={(height) => set({ height })}
-              />
+              {info.heightField && (
+                <SliderRow
+                  label="Height"
+                  value={params.height}
+                  min={0.25}
+                  max={6}
+                  step={0.25}
+                  onChange={(height) => set({ height })}
+                />
+              )}
               <Switch size="sm" checked={params.lighting} onCheckedChange={(lighting) => set({ lighting })}>
                 Lighting
               </Switch>
@@ -540,14 +594,16 @@ function PlotPage() {
                   Hover contours
                 </Switch>
               )}
-              <Switch
-                size="sm"
-                checked={params.true_aspect ?? false}
-                onCheckedChange={(true_aspect) => set({ true_aspect })}
-              >
-                True proportions
-              </Switch>
-              {scaleChoice(params) !== "gamma" && (
+              {info.heightField && (
+                <Switch
+                  size="sm"
+                  checked={params.true_aspect ?? false}
+                  onCheckedChange={(true_aspect) => set({ true_aspect })}
+                >
+                  True proportions
+                </Switch>
+              )}
+              {info.heightField && scaleChoice(params) !== "gamma" && (
                 <Switch
                   size="sm"
                   checked={params.color_by === "gamma"}
@@ -563,61 +619,79 @@ function PlotPage() {
         <InspectorSection title="Region">
           <div className="grid grid-cols-2 gap-2">
             <NumberField
-              label="Re min"
+              label={`${info.axes[0]} min`}
               value={params.xmin}
               onChange={(v) => v !== null && set({ xmin: v })}
             />
             <NumberField
-              label="Re max"
+              label={`${info.axes[0]} max`}
               value={params.xmax}
               onChange={(v) => v !== null && set({ xmax: v })}
             />
-            <NumberField
-              label="Im min"
-              value={params.ymin}
-              onChange={(v) => v !== null && set({ ymin: v })}
-            />
-            <NumberField
-              label="Im max"
-              value={params.ymax}
-              onChange={(v) => v !== null && set({ ymax: v })}
-            />
+            {info.axes[1] && (
+              <>
+                <NumberField
+                  label={`${info.axes[1]} min`}
+                  value={params.ymin}
+                  onChange={(v) => v !== null && set({ ymin: v })}
+                />
+                <NumberField
+                  label={`${info.axes[1]} max`}
+                  value={params.ymax}
+                  onChange={(v) => v !== null && set({ ymax: v })}
+                />
+              </>
+            )}
           </div>
+          {info.axes.includes("θ") && (
+            <p className="text-xs text-ink-muted">Angles in radians: π ≈ 3.1416, 2π ≈ 6.2832.</p>
+          )}
           <NumberField
             label="Resolution step"
             value={params.resolution}
             step={0.01}
             onChange={(v) => v !== null && v > 0 && set({ resolution: v })}
           />
-          <Switch size="sm" checked={params.adaptive ?? false} onCheckedChange={(adaptive) => set({ adaptive })}>
-            Pole detail
-          </Switch>
-          <p className="text-xs text-ink-muted">
-            Same number of points, packed tighter where the surface bends hardest, so poles come out sharp.
-          </p>
-        </InspectorSection>
-
-        <InspectorSection title="Green's theorem">
-          <Switch size="sm" checked={params.green ?? false} onCheckedChange={(green) => set({ green })}>
-            Flux at each integer
-          </Switch>
-          {params.green && (
+          {isComplex && (
             <>
-              <SliderRow
-                label="Disk radius ε"
-                value={params.green_eps ?? 0.35}
-                min={0.05}
-                max={0.49}
-                step={0.01}
-                onChange={(green_eps) => set({ green_eps })}
-              />
+              <Switch
+                size="sm"
+                checked={params.adaptive ?? false}
+                onCheckedChange={(adaptive) => set({ adaptive })}
+              >
+                Pole detail
+              </Switch>
               <p className="text-xs text-ink-muted">
-                Flux of ln|f| out of a disk around each integer, over 2π. For a surface |g|^−m the count is −flux/m:
-                zeros minus poles of g inside. Black rings have zeros inside, white ones don't.
+                Same number of points, packed tighter where the surface bends hardest, so poles come out
+                sharp.
               </p>
             </>
           )}
         </InspectorSection>
+
+        {isComplex && (
+          <InspectorSection title="Green's theorem">
+            <Switch size="sm" checked={params.green ?? false} onCheckedChange={(green) => set({ green })}>
+              Flux at each integer
+            </Switch>
+            {params.green && (
+              <>
+                <SliderRow
+                  label="Disk radius ε"
+                  value={params.green_eps ?? 0.35}
+                  min={0.05}
+                  max={0.49}
+                  step={0.01}
+                  onChange={(green_eps) => set({ green_eps })}
+                />
+                <p className="text-xs text-ink-muted">
+                  Flux of ln|f| out of a disk around each integer, over 2π. For a surface |g|^−m the count is
+                  −flux/m: zeros minus poles of g inside. Black rings have zeros inside, white ones don't.
+                </p>
+              </>
+            )}
+          </InspectorSection>
+        )}
 
         <InspectorSection title="Coefficients">
           <div className="grid grid-cols-2 gap-2">
@@ -736,7 +810,8 @@ function FluxStrip({
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         <span className="font-medium">Flux around each integer</span>
         <span>
-          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"} · black ring: zeros, white: none
+          · ε = {eps} · {counts ? "zeros − poles inside" : "flux of ln|f| / 2π"} · black ring: zeros, white:
+          none
         </span>
       </button>
       {open && (
@@ -758,7 +833,9 @@ function FluxStrip({
                 )}
               >
                 <span className="font-semibold">{r.n}</span>
-                <span className="opacity-80">{v === null ? "—" : counts ? Math.round(v * 100) / 100 : v.toFixed(3)}</span>
+                <span className="opacity-80">
+                  {v === null ? "—" : counts ? Math.round(v * 100) / 100 : v.toFixed(3)}
+                </span>
               </div>
             );
           })}
