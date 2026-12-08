@@ -78,6 +78,9 @@ class PlotRequest(BaseModel):
     plot_type: PlotType = "complex"
     # Curves only: draw r = f(θ) on x/y axes, or y = f(x) on polar axes. Same points, other grid.
     swap_axes: bool = False
+    # Complex polar: "ring" bends the plane's strip into an annulus, Re z around it and Im z across, one
+    # turn over [xmin, xmax]. "radial" is z = r e^{iθ}, r over [xmin, xmax] and θ over [ymin, ymax].
+    polar_map: Literal["ring", "radial"] = "ring"
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
     # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
@@ -125,7 +128,7 @@ class PlotRequest(BaseModel):
         if self.xmax <= self.xmin or self.ymax <= self.ymin:
             raise ValueError("Each range needs max > min")
         points = (self.xmax - self.xmin) / self.resolution
-        if self.plot_type == "cpolar":
+        if self.plot_type == "cpolar" and self.polar_map == "radial":
             points *= (self.ymax - self.ymin) / _theta_step(self)
         elif self.plot_type not in CURVES:
             points *= (self.ymax - self.ymin) / self.resolution
@@ -166,7 +169,8 @@ def norm_flag(req: PlotRequest) -> str:
 def title_for(req: PlotRequest, name: str) -> str:
     parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
     if req.plot_type in TYPE_TAGS:
-        parts.insert(1, TYPE_TAGS[req.plot_type])
+        ring = req.plot_type == "cpolar" and req.polar_map == "ring"
+        parts.insert(1, "[ring: Re z around, Im z across]" if ring else TYPE_TAGS[req.plot_type])
     if req.swap_axes and req.plot_type in ("real2d", "polar2d"):
         parts.insert(2, "[on polar axes]" if req.plot_type == "real2d" else "[on x/y axes]")
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
@@ -187,10 +191,22 @@ def _theta_step(req) -> float:
 
 
 def disk(req: PlotRequest, name: str, formula: dict | None = None):
-    """(R, TH, W, title) for complex polar: the plane sampled on an (r, θ) grid."""
+    """(R, TH, W, title) for complex polar: where each sample is drawn (radius, angle) and its value."""
+    if req.polar_map == "ring":
+        X, Y = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, req.resolution))
+        W, title = _shaped(req, name, _grid(req, formula, X, Y, norm_flag(req)))
+        # Inner hole as wide as the band, so the ring reads as a ring.
+        return Y - 2 * req.ymin + req.ymax, 2 * np.pi * (X - req.xmin) / (req.xmax - req.xmin), W, title
     R, TH = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, _theta_step(req)))
     W, title = _shaped(req, name, _grid(req, formula, R * np.cos(TH), R * np.sin(TH), norm_flag(req)))
     return R, TH, W, title
+
+
+def _ring_ticks(req: PlotRequest) -> tuple[np.ndarray, list[str]]:
+    """Angles around the ring and the Re z each one stands for."""
+    xs = MaxNLocator(8).tick_values(req.xmin, req.xmax)
+    xs = xs[(xs >= req.xmin) & (xs < req.xmax - 1e-9)]
+    return 2 * np.pi * (xs - req.xmin) / (req.xmax - req.xmin), [f"{v:g}" for v in xs]
 
 
 def render_disk_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
@@ -201,6 +217,11 @@ def render_disk_png(req: PlotRequest, name: str, formula: dict | None = None) ->
             fig = plt.figure(figsize=(10, 9))
             ax = fig.add_subplot(111, projection="polar")
             mesh = ax.pcolormesh(TH, R, W, cmap=cmap, shading="auto")
+            if req.polar_map == "ring":
+                ang, labels = _ring_ticks(req)
+                ax.set_xticks(ang, labels)
+                ax.set_yticks([])
+                ax.set_xlabel("Re z around, Im z across")
             _colorbar(fig, ax, mesh, req, "|f|", pad=0.1, shrink=0.8)
         else:
             fig = plt.figure(figsize=(13, 11))
@@ -216,8 +237,17 @@ def render_disk_png(req: PlotRequest, name: str, formula: dict | None = None) ->
             ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=rgb, shade=False, linewidth=0, antialiased=False)
             ax.set_box_aspect((1, 1, 0.6 * req.height))
             _dark_panes(ax)
-            ax.set_xlabel("Re z = r cos θ")
-            ax.set_ylabel("Im z = r sin θ")
+            ring = req.polar_map == "ring"
+            ax.set_xlabel("" if ring else "Re z = r cos θ")
+            ax.set_ylabel("" if ring else "Im z = r sin θ")
+            if ring:
+                # Re z marked around the outer edge instead of x/y ticks, which mean nothing here.
+                ax.set_xticks([])
+                ax.set_yticks([])
+                ang, labels = _ring_ticks(req)
+                rim = float(np.max(R)) * 1.12
+                for a, lab in zip(ang, labels):
+                    ax.text(rim * np.cos(a), rim * np.sin(a), float(np.min(W)), lab, ha="center", fontsize=9)
             ax.set_zlabel("|f|")
             _colorbar(fig, ax, plt.cm.ScalarMappable(norm=norm, cmap=cmap), req, "|f|", shrink=0.6, pad=0.08)
         ax.set_title(title)
@@ -513,7 +543,8 @@ def shape_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> byt
         X, Y = R * np.cos(TH), R * np.sin(TH)
         flat = req.mode == "2d"
         Z = 0 * W if flat else W
-        frame, axes = ("polar", ("θ", "r", "")) if flat else ("box", ("Re z", "Im z", "|f|"))
+        ring = req.polar_map == "ring"
+        frame, axes = ("polar", ("θ", "r", "")) if flat else ("box", ("", "", "|f|") if ring else ("Re z", "Im z", "|f|"))
     if t not in CURVES or t == "helix":
         n = _spread(W)
         c = (float(n.vmin), float(n.vmax))
@@ -551,6 +582,9 @@ def shape_bytes(req: PlotRequest, name: str, formula: dict | None = None) -> byt
         "luts": _luts(),
         "axes": axes,
     }
+    if t == "cpolar" and req.polar_map == "ring":
+        ang, labels = _ring_ticks(req)
+        head["ring"] = {"angles": ang.tolist(), "labels": labels, "inner": float(np.min(R)), "outer": float(np.max(R))}
     return _pack(head, b"".join(b.tobytes() for b in blocks))
 
 

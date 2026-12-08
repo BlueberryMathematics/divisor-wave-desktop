@@ -50,12 +50,12 @@ export const PLOT_TYPES: PlotTypeInfo[] = [
   {
     value: "cpolar",
     label: "Complex polar",
-    form: "|f(z)|, z = re^{iθ}",
-    hint: "The complex plane in polar coordinates: |f| over a disk or ring, r from the origin and θ around it. Library products work as is.",
+    form: "|f(z)| on a ring",
+    hint: "The complex plane bent into a ring: Re z goes once around, Im z runs across, like the polar curve with z = θ. Switch to z = re^{iθ} for true polar coordinates.",
     curve: false,
     heightField: false,
-    axes: ["r", "θ"],
-    region: { xmin: 0, xmax: 20, ymin: 0, ymax: round(2 * PI), resolution: 0.15 },
+    axes: ["Re", "Im"],
+    region: { xmin: 2, xmax: 20, ymin: -5, ymax: 5, resolution: 0.1 },
     placeholder: String.raw`\frac{z^2+1}{z-2}  or any function of z`,
   },
   {
@@ -124,6 +124,8 @@ export interface PlotParams {
   plot_type?: PlotType;
   /** Curves only: r = f(θ) drawn on x/y axes, or y = f(x) on polar axes. */
   swap_axes?: boolean;
+  /** Complex polar: "ring" bends the plane's strip into a ring (Re around, Im across); "radial" is z = re^{iθ}. */
+  polar_map?: "ring" | "radial";
   /** A library or user id, "custom" (plots `latex`), or "lab:<id>". */
   function: string;
   latex: string | null;
@@ -284,14 +286,14 @@ export const DEFAULT_PARAMS: PlotParams = {
 export const MAX_POINTS = 400_000;
 
 export function gridPoints(
-  p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution" | "plot_type">,
+  p: Pick<PlotParams, "xmin" | "xmax" | "ymin" | "ymax" | "resolution" | "plot_type" | "polar_map">,
 ): number {
   if (p.resolution <= 0) return Number.POSITIVE_INFINITY;
   const along = Math.max(0, (p.xmax - p.xmin) / p.resolution);
   if (plotTypeInfo(p.plot_type).curve) return along;
   // Complex polar steps θ so rim samples sit one step apart, matching the backend.
   const reach = Math.max(Math.abs(p.xmax), Math.abs(p.xmin), p.resolution);
-  const across = p.plot_type === "cpolar" ? (p.ymax - p.ymin) * (reach / p.resolution) : (p.ymax - p.ymin) / p.resolution;
+  const across = p.plot_type === "cpolar" && p.polar_map === "radial" ? (p.ymax - p.ymin) * (reach / p.resolution) : (p.ymax - p.ymin) / p.resolution;
   return along * Math.max(0, across);
 }
 

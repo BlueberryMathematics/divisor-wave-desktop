@@ -81,6 +81,8 @@ function PlotPage() {
   const gpuRef = useRef<GpuPlotHandle>(null);
   const info = plotTypeInfo(params.plot_type);
   const isComplex = info.value === "complex";
+  const radial = info.value === "cpolar" && params.polar_map === "radial";
+  const axes = radial ? (["r", "θ"] as const) : info.axes;
   const gpu = params.renderer === "gpu";
   // Complex polar draws |f| over a disk, with the same 3D surface / 2D heatmap choice as the plane.
   const hasModes = info.heightField || info.value === "cpolar";
@@ -450,6 +452,25 @@ function PlotPage() {
               ]}
             />
           )}
+          {info.value === "cpolar" && (
+            <SegmentedControl
+              size="sm"
+              aria-label="Complex polar layout"
+              value={radial ? "radial" : "ring"}
+              onValueChange={(polar_map) =>
+                set({
+                  polar_map,
+                  ...(polar_map === "radial"
+                    ? { xmin: 0, xmax: 20, ymin: 0, ymax: 6.2832, resolution: 0.15 }
+                    : info.region),
+                })
+              }
+              options={[
+                { value: "ring", label: "Ring: Re around" },
+                { value: "radial", label: "z = re^{iθ}" },
+              ]}
+            />
+          )}
           {(info.value === "real2d" || info.value === "polar2d") && (
             <Switch size="sm" checked={params.swap_axes ?? false} onCheckedChange={(swap_axes) => set({ swap_axes })}>
               {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
@@ -509,31 +530,31 @@ function PlotPage() {
         <InspectorSection title="Region">
           <div className="grid grid-cols-2 gap-2">
             <NumberField
-              label={`${info.axes[0]} min`}
+              label={`${axes[0]} min`}
               value={params.xmin}
               onChange={(v) => v !== null && set({ xmin: v })}
             />
             <NumberField
-              label={`${info.axes[0]} max`}
+              label={`${axes[0]} max`}
               value={params.xmax}
               onChange={(v) => v !== null && set({ xmax: v })}
             />
-            {info.axes[1] && (
+            {axes[1] && (
               <>
                 <NumberField
-                  label={`${info.axes[1]} min`}
+                  label={`${axes[1]} min`}
                   value={params.ymin}
                   onChange={(v) => v !== null && set({ ymin: v })}
                 />
                 <NumberField
-                  label={`${info.axes[1]} max`}
+                  label={`${axes[1]} max`}
                   value={params.ymax}
                   onChange={(v) => v !== null && set({ ymax: v })}
                 />
               </>
             )}
           </div>
-          {info.axes.includes("θ") && (
+          {(axes as readonly string[]).includes("θ") && (
             <p className="text-xs text-ink-muted">Angles in radians: π ≈ 3.1416, 2π ≈ 6.2832.</p>
           )}
           <NumberField

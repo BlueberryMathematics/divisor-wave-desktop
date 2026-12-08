@@ -306,16 +306,43 @@ function drawShape(T: Three, scene: Scene, grid: Grid, view: GpuView) {
     scene.add(sp);
   };
   const [xName, yName, zName] = grid.axes ?? ["x", "y", "z"];
-  if (frame === "polar") {
-    // Rings at round radii, spokes every 30 degrees, angles around the rim.
-    const rt = niceTicks(0, R, 4).filter((r) => r > 0 && r <= R * 1.001);
-    for (const r of [...rt, R]) {
+  const circle = (r: number, z: number) => {
+    for (let i = 0; i < 128; i++) {
+      const a = (i / 128) * 2 * Math.PI;
+      const b = ((i + 1) / 128) * 2 * Math.PI;
+      seg([toX(r * Math.cos(a)), toY(r * Math.sin(a)), z], [toX(r * Math.cos(b)), toY(r * Math.sin(b)), z]);
+    }
+  };
+  const ring = grid.ring;
+  if (ring) {
+    // Re z marked around the ring, the band's edges as circles; x/y ticks would mean nothing here.
+    const at = (r: number, a: number, z: number): [number, number, number] => [
+      toX(r * Math.cos(a)),
+      toY(r * Math.sin(a)),
+      z,
+    ];
+    for (const r of [ring.inner, ring.outer])
       for (let i = 0; i < 128; i++) {
         const a = (i / 128) * 2 * Math.PI;
         const b = ((i + 1) / 128) * 2 * Math.PI;
-        seg([toX(r * Math.cos(a)), toY(r * Math.sin(a)), 0.01], [toX(r * Math.cos(b)), toY(r * Math.sin(b)), 0.01]);
+        seg(at(r, a, 0.01), at(r, b, 0.01));
       }
+    ring.angles.forEach((a, i) => {
+      seg(at(ring.inner, a, 0.01), at(ring.outer, a, 0.01));
+      put(ring.labels[i] ?? "", at(ring.outer * 1.12, a, 0));
+    });
+    if (is3d) {
+      const zt = niceTicks(z0, z1, 6);
+      const bx0 = toX(ring.outer * 1.25);
+      for (const z of zt) put(fmt(z, false), [bx0, 0, toZ(z)]);
+      seg([bx0 - 0.2, 0, 0], [bx0 - 0.2, 0, zh]);
+      put(zName, [bx0, 0, zh + 0.35], 38);
     }
+    put("Re z around · Im z across", [0, toY(-ring.outer) - 0.7, 0], 30);
+  } else if (frame === "polar") {
+    // Rings at round radii, spokes every 30 degrees, angles around the rim.
+    const rt = niceTicks(0, R, 4).filter((r) => r > 0 && r <= R * 1.001);
+    for (const r of [...rt, R]) circle(r, 0.01);
     for (let deg = 0; deg < 360; deg += 30) {
       const a = (deg * Math.PI) / 180;
       seg([0, 0, 0.01], [toX(R * Math.cos(a)), toY(R * Math.sin(a)), 0.01]);

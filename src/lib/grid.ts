@@ -34,6 +34,8 @@ export interface Grid {
   lift?: boolean;
   /** Always shaded, as matplotlib shades it. */
   lit?: boolean;
+  /** Complex polar as a ring: Re z marked around it at these angles, Im z across [inner, outer]. */
+  ring?: { angles: number[]; labels: string[]; inner: number; outer: number };
   X?: Float32Array;
   Y?: Float32Array;
   Z?: Float32Array;

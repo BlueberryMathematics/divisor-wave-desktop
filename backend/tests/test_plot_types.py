@@ -177,7 +177,7 @@ def test_convert_endpoint(client):
 def test_complex_polar_samples_the_plane_at_r_e_i_theta():
     from app_backend.divisor.render import disk
 
-    req, spec = _custom(r"z^2 + 1", "cpolar", xmin=0, xmax=3, ymin=0, ymax=TAU, resolution=0.1)
+    req, spec = _custom(r"z^2 + 1", "cpolar", xmin=0, xmax=3, ymin=0, ymax=TAU, resolution=0.1, polar_map="radial")
     R, TH, W, _ = disk(req, "f", spec)
     assert np.allclose(W, np.abs((R * np.exp(1j * TH)) ** 2 + 1))
 
@@ -221,3 +221,14 @@ def test_gpu_shapes_place_every_sample(client, plot_type, latex, region, frame):
     saved = client.post("/api/plots/snapshot", headers=AUTH, data={"params": json.dumps({**body, "renderer": "gpu"})}, files=files)
     assert saved.status_code == 201, saved.text
     assert client.get(f"/api/plots/{saved.json()['id']}/grid", headers=AUTH).status_code == 200
+
+
+def test_complex_ring_wraps_the_strip_once_around():
+    from app_backend.divisor.render import disk
+
+    req, spec = _custom(r"z^2 + 1", "cpolar", xmin=2, xmax=20, ymin=-5, ymax=5, resolution=0.5)
+    R, TH, W, _ = disk(req, "f", spec)
+    X = 2 + 18 * TH / TAU  # Re z back from the angle
+    Y = R - 15  # Im z back from the radius: inner edge (Im = -5) sits at r = 10
+    assert TH.min() == 0 and TH.max() == pytest.approx(TAU)
+    assert np.allclose(W, np.abs((X + 1j * Y) ** 2 + 1), rtol=1e-6)
