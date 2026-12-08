@@ -36,6 +36,20 @@ const GLYPHS = {
       <path d="m15 11 6-3v8l-6-3" />
     </>
   ),
+  axes: (
+    <>
+      <path d="M4 4v16h16" />
+      <path d="M9 4v12M14 4v12M19 4v12M4 9h15M4 14h15" strokeOpacity="0.5" />
+    </>
+  ),
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+  fullscreen: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M8 12V9h3M16 12v3h-3" />
+    </>
+  ),
+  shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
 } satisfies Record<string, ReactNode>;
 
 export type ToolId = keyof typeof GLYPHS;

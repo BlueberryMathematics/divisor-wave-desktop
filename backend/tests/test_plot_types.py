@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app_backend.app import create_app
-from app_backend.divisor import expr
+from app_backend.divisor import expr, render
 from app_backend.divisor.render import PlotRequest, _axis, curve, sphere, surface
 from app_backend.settings import Settings
 
@@ -232,3 +232,30 @@ def test_complex_ring_wraps_the_strip_once_around():
     Y = R - 15  # Im z back from the radius: inner edge (Im = -5) sits at r = 10
     assert TH.min() == 0 and TH.max() == pytest.approx(TAU)
     assert np.allclose(W, np.abs((X + 1j * Y) ** 2 + 1), rtol=1e-6)
+
+
+
+def test_show_axes_off_hides_axes_keeps_colorbar(monkeypatch):
+    import matplotlib.figure
+
+    seen = []
+    orig = matplotlib.figure.Figure.savefig
+
+    def savefig(self, *a, **k):
+        seen.append([(getattr(ax, "_colorbar", None) is not None, getattr(ax, "_axis3don", ax.axison)) for ax in self.axes])
+        return orig(self, *a, **k)
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "savefig", savefig)
+    cases = [("polar3d", "1", (0, 3.1416, 0, 6.2832)), ("complex", "1+z", (-2, 2, -2, 2)), ("real2d", "\\sin(x)", (0, 6, 0, 1))]
+    for pt, latex, (x0, x1, y0, y1) in cases:
+        for show in (True, False):
+            req = render.PlotRequest(
+                function="custom", latex=latex, plot_type=pt, xmin=x0, xmax=x1, ymin=y0, ymax=y1, resolution=0.2,
+                show_axes=show,
+            )
+            seen.clear()
+            render.render_png(req, "t", expr.custom_spec(latex, pt))
+            plots = [on for bar, on in seen[0] if not bar]
+            bars = [on for bar, on in seen[0] if bar]
+            assert plots and all(on is show for on in plots), (pt, show)
+            assert all(bars), pt

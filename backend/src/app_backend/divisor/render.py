@@ -81,6 +81,8 @@ class PlotRequest(BaseModel):
     # Complex polar: "ring" bends the plane's strip into an annulus, Re z around it and Im z across, one
     # turn over [xmin, xmax]. "radial" is z = r e^{iθ}, r over [xmin, xmax] and θ over [ymin, ymax].
     polar_map: Literal["ring", "radial"] = "ring"
+    # Off: no box, grid lines, ticks or axis names (the colorbar stays).
+    show_axes: bool = True
     mode: Literal["2d", "3d"] = "3d"
     normalize: bool = False
     # "log" and "soft" plot the raw function on a monotone scale, so tall poles keep rising; Γ normalize
@@ -251,7 +253,7 @@ def render_disk_png(req: PlotRequest, name: str, formula: dict | None = None) ->
             ax.set_zlabel("|f|")
             _colorbar(fig, ax, plt.cm.ScalarMappable(norm=norm, cmap=cmap), req, "|f|", shrink=0.6, pad=0.08)
         ax.set_title(title)
-        return _png(fig)
+        return _png(fig, req)
 
 
 def _gamma_colors(req: PlotRequest) -> bool:
@@ -669,7 +671,11 @@ def floor_ratio(xspan: float, yspan: float) -> float:
     return float(np.clip(xspan / yspan, 1 / 8, 8)) if yspan > 0 else 1.0
 
 
-def _png(fig) -> bytes:
+def _png(fig, req: PlotRequest | None = None) -> bytes:
+    if req is not None and not req.show_axes:
+        for ax in fig.axes:
+            if getattr(ax, "_colorbar", None) is None:
+                ax.set_axis_off()
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -730,7 +736,7 @@ def render_helix_png(req: PlotRequest, name: str, formula: dict | None = None) -
         ax.set_zlabel("θ")
         _colorbar(fig, ax, lc, req, "r", shrink=0.6, pad=0.08)
         ax.set_title(title)
-        return _png(fig)
+        return _png(fig, req)
 
 
 def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
@@ -753,7 +759,7 @@ def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -
             ax.set_ylabel("y = r sin θ")
             _colorbar(fig, ax, lc, req, "r", pad=0.02, shrink=0.8)
             ax.set_title(title)
-            return _png(fig)
+            return _png(fig, req)
         if polar_axes:
             fig = plt.figure(figsize=(10, 9))
             ax = fig.add_subplot(111, projection="polar")
@@ -775,7 +781,7 @@ def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -
                 ax.yaxis.set_major_formatter(_LOG_TICKS)
             _colorbar(fig, ax, lc, req, "y", pad=0.01)
         ax.set_title(title)
-        return _png(fig)
+        return _png(fig, req)
 
 
 def render_sphere_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
@@ -810,7 +816,7 @@ def render_sphere_png(req: PlotRequest, name: str, formula: dict | None = None) 
         mappable = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
         _colorbar(fig, ax, mappable, req, "r", shrink=0.6, pad=0.08)
         ax.set_title(title)
-        return _png(fig)
+        return _png(fig, req)
 
 
 def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
@@ -868,7 +874,7 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
         ax.set_xlabel(xlabel, labelpad=14 if req.mode == "3d" else 4)
         ax.set_ylabel(ylabel)
         ax.set_title(title)
-        return _png(fig)
+        return _png(fig, req)
 
 
 def clip_spikes(W: np.ndarray) -> tuple[np.ndarray, float | None]:

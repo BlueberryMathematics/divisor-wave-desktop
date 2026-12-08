@@ -126,6 +126,8 @@ export interface PlotParams {
   swap_axes?: boolean;
   /** Complex polar: "ring" bends the plane's strip into a ring (Re around, Im across); "radial" is z = re^{iθ}. */
   polar_map?: "ring" | "radial";
+  /** Box, grid lines, ticks and axis names; off leaves the surface (and colorbar) alone. */
+  show_axes?: boolean;
   /** A library or user id, "custom" (plots `latex`), or "lab:<id>". */
   function: string;
   latex: string | null;

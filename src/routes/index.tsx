@@ -17,6 +17,7 @@ import {
 import { NumberField } from "@/components/number-field";
 import { CustomLatexEditor, FunctionPicker, useLatexValidation } from "@/components/plot/function-picker";
 import { GpuPlot, type GpuPlotHandle } from "@/components/plot/gpu-plot";
+import { PlotToolbar, type Tool } from "@/components/plot/plot-toolbar";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -33,6 +34,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/backend";
+import { inDesktop } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import {
   activePreset,
@@ -87,6 +89,34 @@ function PlotPage() {
   const [grid, setGrid] = useState<Grid | null>(null);
   const [saving, setSaving] = useState(false);
   const gpuRef = useRef<GpuPlotHandle>(null);
+  // "app" fills the window's content, "screen" also puts the window in macOS/OS fullscreen.
+  const [expand, setExpand] = useState<"off" | "app" | "screen">("off");
+  useEffect(() => {
+    if (expand === "off") return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setExpand("off");
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expand]);
+  useEffect(() => {
+    if (expand !== "screen" || !inDesktop) return;
+    const win = import("@tauri-apps/api/window").then((m) => m.getCurrentWindow());
+    void win.then((w) => w.setFullscreen(true));
+    return () => void win.then((w) => w.setFullscreen(false));
+  }, [expand]);
+  const plotTools: Tool[] = [
+    {
+      id: "axes",
+      label: params.show_axes === false ? "Show axes and grid" : "Hide axes and grid",
+      active: params.show_axes !== false,
+      onClick: () => set({ show_axes: params.show_axes === false }),
+    },
+    ...(expand === "off"
+      ? [
+          { id: "expand" as const, label: "Fill the window", onClick: () => setExpand("app") },
+          { id: "fullscreen" as const, label: "Full screen", onClick: () => setExpand("screen") },
+        ]
+      : [{ id: "shrink" as const, label: "Exit full view (Esc)", onClick: () => setExpand("off") }]),
+  ];
   const info = plotTypeInfo(params.plot_type);
   const isComplex = info.value === "complex";
   const radial = info.value === "cpolar" && params.polar_map === "radial";
@@ -375,40 +405,54 @@ function PlotPage() {
         </Callout>
       )}
 
-      {gpu && grid ? (
-        <GpuPlot
-          ref={gpuRef}
-          className="min-h-80 flex-1 shrink!"
-          grid={grid}
-          camera={savedCamera}
-          onDrawn={fileRender}
-          view={{
-            mode: show3d ? "3d" : "2d",
-            colormap: params.colormap,
-            height: params.height,
-            lighting: params.lighting,
-            trueAspect: params.true_aspect,
-            lightStrength: params.light_strength,
-            lightAzim: params.light_azim,
-            lightElev: params.light_elev,
-            shine: params.shine,
-            hoverContours: params.hover_contours,
-            rings: flux?.rings.map((r) => ({
-              n: r.n,
-              eps: flux.eps,
-              tone: ringTone(r),
-              count: r.count === null ? undefined : Math.round(r.count),
-            })),
-            elev: params.elev,
-            azim: params.azim,
-          }}
-        />
-      ) : !gpu && image ? (
-        <img
-          src={image}
-          alt={shown.title ?? "Plot"}
-          className="min-h-80 w-full flex-1 shrink! rounded-surface border bg-black object-contain"
-        />
+      {(gpu && grid) || (!gpu && image) ? (
+        <div
+          className={cn(
+            "flex min-h-80 flex-1 shrink! flex-col",
+            expand !== "off" && "fixed inset-0 z-50 min-h-0 bg-black p-2",
+          )}
+        >
+          {gpu && grid ? (
+            <GpuPlot
+              ref={gpuRef}
+              className="min-h-0 flex-1"
+              grid={grid}
+              camera={savedCamera}
+              onDrawn={fileRender}
+              tools={plotTools}
+              view={{
+                mode: show3d ? "3d" : "2d",
+                colormap: params.colormap,
+                height: params.height,
+                lighting: params.lighting,
+                trueAspect: params.true_aspect,
+                lightStrength: params.light_strength,
+                lightAzim: params.light_azim,
+                lightElev: params.light_elev,
+                shine: params.shine,
+                hoverContours: params.hover_contours,
+                axes: params.show_axes !== false,
+                rings: flux?.rings.map((r) => ({
+                  n: r.n,
+                  eps: flux.eps,
+                  tone: ringTone(r),
+                  count: r.count === null ? undefined : Math.round(r.count),
+                })),
+                elev: params.elev,
+                azim: params.azim,
+              }}
+            />
+          ) : (
+            <div className="relative min-h-0 flex-1">
+              <img
+                src={image ?? undefined}
+                alt={shown.title ?? "Plot"}
+                className="size-full rounded-surface border bg-black object-contain"
+              />
+              <PlotToolbar groups={[plotTools]} />
+            </div>
+          )}
+        </div>
       ) : (
         <EmptyState
           icon={busy ? <Spinner /> : <ImageIcon />}
@@ -614,6 +658,13 @@ function PlotPage() {
               </SelectContent>
             </Select>
           </Field>
+          <Switch
+            size="sm"
+            checked={params.show_axes !== false}
+            onCheckedChange={(show_axes) => set({ show_axes })}
+          >
+            Axes and grid lines
+          </Switch>
           {show3d && (
             <>
               {info.heightField && (

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { PlotToolbar } from "./plot-toolbar";
+import { PlotToolbar, type Tool } from "./plot-toolbar";
 import type { Colormap } from "@/lib/divisor";
 import type { Grid } from "@/lib/grid";
 
@@ -25,6 +25,8 @@ export interface GpuView {
   shine?: number;
   /** Draw the level line and cross-sections under the mouse. */
   hoverContours?: boolean;
+  /** Box, grid lines, ticks and axis names (default on). */
+  axes?: boolean;
   /** Green's theorem disks to draw on the surface: green for flux 0, orange otherwise. */
   rings?: { n: number; eps: number; tone: "zero" | "count" | "bad"; count?: number }[];
 }
@@ -79,6 +81,8 @@ interface GpuPlotProps {
   camera?: number[] | null;
   /** Called once a new grid has been drawn. */
   onDrawn?: (grid: Grid) => void;
+  /** Extra toolbar buttons, shown as the last group. */
+  tools?: Tool[];
   className?: string;
 }
 
@@ -301,6 +305,7 @@ function drawShape(T: Three, scene: Scene, grid: Grid, view: GpuView) {
   const lines: number[] = [];
   const seg = (a: number[], b: number[]) => lines.push(...a, ...b);
   const put = (text: string, p: [number, number, number], px?: number) => {
+    if (view.axes === false) return;
     const sp = label(T, text, px);
     sp.position.set(...p);
     scene.add(sp);
@@ -385,7 +390,8 @@ function drawShape(T: Three, scene: Scene, grid: Grid, view: GpuView) {
   }
   const lg = new T.BufferGeometry();
   lg.setAttribute("position", new T.BufferAttribute(new Float32Array(lines), 3));
-  scene.add(new T.LineSegments(lg, new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: 0.42 })));
+  if (view.axes !== false)
+    scene.add(new T.LineSegments(lg, new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: 0.42 })));
   // Flat plots report their extent with room for the labels, so the camera can fit them to the canvas.
   const reach = frame === "polar" ? BOX * 1.3 : 0;
   return {
@@ -399,7 +405,7 @@ function drawShape(T: Three, scene: Scene, grid: Grid, view: GpuView) {
 
 /** The GPU renderer: the backend's grid drawn with three.js on WebGPU, falling back to WebGL2. */
 export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
-  function GpuPlot({ grid, view, camera, onDrawn, className }, ref) {
+  function GpuPlot({ grid, view, camera, onDrawn, tools, className }, ref) {
     const host = useRef<HTMLDivElement>(null);
     const state = useRef<{
       T: Three;
@@ -776,15 +782,17 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
       }
       const lg = new T.BufferGeometry();
       lg.setAttribute("position", new T.BufferAttribute(new Float32Array(lines), 3));
-      scene.add(
-        new T.LineSegments(
-          lg,
-          new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: pane }),
-        ),
-      );
+      if (view.axes !== false)
+        scene.add(
+          new T.LineSegments(
+            lg,
+            new T.LineBasicMaterial({ color: 0x8a8f99, transparent: true, opacity: pane }),
+          ),
+        );
       // A long floor puts the camera farther back, so labels and their gaps grow with it.
       const k = is3d && view.trueAspect ? Math.max(1, ratio / 2) : 1;
       const put = (text: string, p: [number, number, number], px?: number) => {
+        if (view.axes === false) return;
         const s = label(T, text, px);
         s.scale.multiplyScalar(k);
         s.position.set(...p);
@@ -985,6 +993,7 @@ export const GpuPlot = forwardRef<GpuPlotHandle, GpuPlotProps>(
                   ? [{ id: "saved" as const, label: "Back to the saved view", onClick: () => applyCamera(camera) }]
                   : []),
               ],
+              ...(tools?.length ? [tools] : []),
             ]}
           />
           {probe && (
