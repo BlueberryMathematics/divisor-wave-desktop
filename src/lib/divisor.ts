@@ -13,7 +13,7 @@ export interface FunctionInfo {
 export type Colormap = "prism" | "jet" | "plasma" | "viridis" | "magma";
 
 /** What is plotted against what. Mirrors `PlotType` in backend/src/app_backend/divisor/render.py. */
-export type PlotType = "complex" | "real2d" | "real3d" | "polar2d" | "polar3d";
+export type PlotType = "complex" | "cpolar" | "real2d" | "real3d" | "polar2d" | "polar3d" | "helix";
 
 export interface PlotTypeInfo {
   value: PlotType;
@@ -48,6 +48,17 @@ export const PLOT_TYPES: PlotTypeInfo[] = [
     placeholder: String.raw`\Gamma(z)  or a product term like  \beta \frac{x}{k}\sin\left(\frac{\pi z}{k}\right)`,
   },
   {
+    value: "cpolar",
+    label: "Complex polar",
+    form: "|f(z)|, z = re^{iθ}",
+    hint: "The complex plane in polar coordinates: |f| over a disk or ring, r from the origin and θ around it. Library products work as is.",
+    curve: false,
+    heightField: false,
+    axes: ["r", "θ"],
+    region: { xmin: 0, xmax: 20, ymin: 0, ymax: round(2 * PI), resolution: 0.03 },
+    placeholder: String.raw`\frac{z^2+1}{z-2}  or any function of z`,
+  },
+  {
     value: "real2d",
     label: "Real curve",
     form: "y = f(x)",
@@ -79,6 +90,17 @@ export const PLOT_TYPES: PlotTypeInfo[] = [
     axes: ["θ"],
     region: { xmin: 0, xmax: round(2 * PI), ymin: -5, ymax: 5, resolution: 0.002 },
     placeholder: String.raw`\cos(4\theta)  or  1 + \sum_{n=1}^{6}\frac{\cos(n\theta)}{n}`,
+  },
+  {
+    value: "helix",
+    label: "Polar spring",
+    form: "r = f(θ), height θ",
+    hint: "The polar curve wound into a spring: each turn of θ climbs, so a long range keeps every cusp apart. Write \\theta; library products use z = θ.",
+    curve: true,
+    heightField: false,
+    axes: ["θ"],
+    region: { xmin: 2, xmax: 40, ymin: -5, ymax: 5, resolution: 0.002 },
+    placeholder: String.raw`2 + \cos(5\theta)  or a library product over θ = 2 to 40`,
   },
   {
     value: "polar3d",

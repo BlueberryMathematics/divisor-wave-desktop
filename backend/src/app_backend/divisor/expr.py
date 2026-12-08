@@ -32,7 +32,7 @@ _PHI = re.compile(r"\\(?:var)?phi(?![A-Za-z])|φ|ϕ")
 
 def angle_vars(latex: str, plot_type: str = "complex") -> str:
     """`latex` with θ and φ rewritten to the variables a polar plot evaluates them as."""
-    if plot_type == "polar2d":
+    if plot_type in ("polar2d", "helix"):
         return _THETA.sub(" z ", latex)
     if plot_type == "polar3d":
         return _PHI.sub(" y ", _THETA.sub(" x ", latex))
@@ -174,6 +174,9 @@ def conversions(latex: str, plot_type: str) -> list[dict]:
             {"label": "Polar, implicit", "latex": f"r\\sin\\theta = {tex(g.subs(x, r * sp.cos(th)))}"},
             {"label": "Polar, per point", "latex": f"r = {tex(sp.sqrt(x**2 + g**2))},\\quad \\theta = {tex(sp.atan2(g, x))}"},
         ]
+    if plot_type == "helix":
+        f = e.subs({z: th, x: th, y: 0})
+        return [{"label": "Real, parametric", "latex": f"(x, y, z) = {tex(sp.Tuple(f * sp.cos(th), f * sp.sin(th), th))}"}]
     if plot_type == "polar2d":
         f = e.subs({z: th, x: th, y: 0})
         return [

@@ -83,7 +83,9 @@ function PlotPage() {
   const isComplex = info.value === "complex";
   // Curves and spheres render with matplotlib only: the GPU renderer draws heights over (x, y).
   const gpu = params.renderer === "gpu" && info.heightField;
-  const show3d = info.heightField ? params.mode === "3d" : info.value === "polar3d";
+  // Complex polar draws |f| over a disk: same 3D surface / 2D heatmap choice, matplotlib only.
+  const hasModes = info.heightField || info.value === "cpolar";
+  const show3d = hasModes ? params.mode === "3d" : info.value === "polar3d" || info.value === "helix";
   const setPlotType = (t: PlotType) => {
     if (t === info.value) return;
     const { xmin, xmax, ymin, ymax, resolution } = params;
@@ -268,7 +270,7 @@ function PlotPage() {
     <Page
       fill
       title={shown.title ?? "Plot"}
-      description={`${isComplex ? "" : `${info.form} · `}${info.heightField ? `${params.mode.toUpperCase()} · ` : ""}${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
+      description={`${isComplex ? "" : `${info.form} · `}${hasModes ? `${params.mode.toUpperCase()} · ` : ""}${{ raw: "raw", gamma: "normalized", log: "log scale", soft: "soft cap" }[scaleChoice(params)]} · ${Math.round(points).toLocaleString()} points`}
       actions={
         busy ? (
           <div className="flex items-center gap-3">
@@ -463,7 +465,7 @@ function PlotPage() {
 
         {!isComplex && (
           <InspectorSection title="Convert">
-            {info.curve && (
+            {(info.value === "real2d" || info.value === "polar2d") && (
               <Switch
                 size="sm"
                 checked={params.swap_axes ?? false}
@@ -497,7 +499,7 @@ function PlotPage() {
               </p>
             </Field>
           )}
-          {info.heightField && (
+          {hasModes && (
             <SegmentedControl
               size="sm"
               aria-label="Plot mode"

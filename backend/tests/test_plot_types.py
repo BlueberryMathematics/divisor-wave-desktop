@@ -99,6 +99,10 @@ def test_curve_resolution_only_counts_one_axis():
         ("polar2d", r"\cos(4\theta)", {"xmin": 0, "xmax": TAU, "resolution": 0.01}),
         ("polar3d", r"1+\frac{\sin(3\theta)\cos(2\phi)}{2}", {"xmin": 0, "xmax": math.pi, "ymin": 0, "ymax": TAU, "resolution": 0.1}),
         ("complex", r"\frac{z^2+1}{z-2}", {"xmin": -3, "xmax": 3, "ymin": -3, "ymax": 3, "resolution": 0.25}),
+
+        ("helix", r"2+\cos(5\theta)", {"xmin": 0, "xmax": 20, "resolution": 0.01}),
+        ("cpolar", r"\frac{z^2+1}{z-2}", {"xmin": 0, "xmax": 4, "ymin": 0, "ymax": TAU, "resolution": 0.1, "mode": "3d"}),
+        ("cpolar", r"z^3", {"xmin": 0, "xmax": 2, "ymin": 0, "ymax": TAU, "resolution": 0.1, "mode": "2d"}),
     ],
 )
 def test_each_plot_type_renders_through_the_api(client, plot_type, latex, region):
@@ -165,3 +169,16 @@ def test_convert_endpoint(client):
     res = client.post("/api/convert", headers=AUTH, json={"latex": r"z^2", "plot_type": "complex"})
     assert res.status_code == 200 and "e^{2 i \\theta}" in res.json()[0]["latex"]
     assert client.post("/api/convert", headers=AUTH, json={"latex": r"\frac{", "plot_type": "real2d"}).status_code == 422
+
+
+def test_complex_polar_samples_the_plane_at_r_e_i_theta():
+    from app_backend.divisor.render import disk
+
+    req, spec = _custom(r"z^2 + 1", "cpolar", xmin=0, xmax=3, ymin=0, ymax=TAU, resolution=0.1)
+    R, TH, W, _ = disk(req, "f", spec)
+    assert np.allclose(W, np.abs((R * np.exp(1j * TH)) ** 2 + 1))
+
+
+def test_spring_library_product(client):
+    res = client.post("/api/plots", headers=AUTH, json={"function": "2", "plot_type": "helix", "xmin": 2, "xmax": 20, "resolution": 0.01})
+    assert res.status_code == 201, res.text

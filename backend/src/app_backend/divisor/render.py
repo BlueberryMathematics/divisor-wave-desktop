@@ -60,12 +60,14 @@ MAX_POINTS = 400_000
 
 # complex: |f(z)| over z = x + iy. real2d: y = f(x). real3d: z = f(x, y). polar2d: r = f(θ), with θ over
 # [xmin, xmax]. polar3d: r = f(θ, φ), θ (from the z axis) over [xmin, xmax] and φ over [ymin, ymax].
-PlotType = Literal["complex", "real2d", "real3d", "polar2d", "polar3d"]
-CURVES = ("real2d", "polar2d")
+# helix: r = f(θ) wound into a spring, height θ, so a long θ range keeps every turn apart.
+# cpolar: |f(z)| with z = r e^{iθ}, r over [xmin, xmax] and θ over [ymin, ymax], drawn over the disk.
+PlotType = Literal["complex", "cpolar", "real2d", "real3d", "polar2d", "polar3d", "helix"]
+CURVES = ("real2d", "polar2d", "helix")
 # Drawn as a height field over (x, y), so the GPU renderer can show them too.
 HEIGHT_FIELDS = ("complex", "real3d")
 AXES = {"complex": ("Real Axis", "Imaginary Axis", "Value"), "real3d": ("x", "y", "z = f(x, y)")}
-TYPE_TAGS = {"real2d": "[y = f(x)]", "real3d": "[z = f(x, y)]", "polar2d": "[r = f(θ)]", "polar3d": "[r = f(θ, φ)]"}
+TYPE_TAGS = {"cpolar": "[z = re^{iθ}]", "helix": "[spring r = f(θ)]", "real2d": "[y = f(x)]", "real3d": "[z = f(x, y)]", "polar2d": "[r = f(θ)]", "polar3d": "[r = f(θ, φ)]"}
 
 
 class PlotRequest(BaseModel):
@@ -163,7 +165,7 @@ def title_for(req: PlotRequest, name: str) -> str:
     parts = [name, SCALE_TAGS.get(req.scale) or ("[Normalized]" if req.normalize else "[Raw]")]
     if req.plot_type in TYPE_TAGS:
         parts.insert(1, TYPE_TAGS[req.plot_type])
-    if req.swap_axes and req.plot_type in CURVES:
+    if req.swap_axes and req.plot_type in ("real2d", "polar2d"):
         parts.insert(2, "[on polar axes]" if req.plot_type == "real2d" else "[on x/y axes]")
     coeffs = [f"m={req.m}" if req.m is not None else "", f"β={req.beta}" if req.beta is not None else ""]
     if any(coeffs):
@@ -175,6 +177,44 @@ def title_for(req: PlotRequest, name: str) -> str:
     if _gamma_colors(req):
         parts.append("[Γ colors]")
     return "  ".join(parts)
+
+
+def disk(req: PlotRequest, name: str, formula: dict | None = None):
+    """(R, TH, W, title) for complex polar: the plane sampled on an (r, θ) grid."""
+    R, TH = np.meshgrid(_axis(req.xmin, req.xmax, req.resolution), _axis(req.ymin, req.ymax, req.resolution))
+    W, title = _shaped(req, name, _grid(req, formula, R * np.cos(TH), R * np.sin(TH), norm_flag(req)))
+    return R, TH, W, title
+
+
+def render_disk_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    R, TH, W, title = disk(req, name, formula)
+    cmap = plt.get_cmap(req.colormap)
+    with plt.style.context("dark_background"):
+        if req.mode == "2d":
+            fig = plt.figure(figsize=(10, 9))
+            ax = fig.add_subplot(111, projection="polar")
+            mesh = ax.pcolormesh(TH, R, W, cmap=cmap, shading="auto")
+            _colorbar(fig, ax, mesh, req, "|f|", pad=0.1, shrink=0.8)
+        else:
+            fig = plt.figure(figsize=(13, 11))
+            ax = fig.add_subplot(111, projection="3d")
+            ax.view_init(elev=req.elev, azim=req.azim)
+            X, Y = R * np.cos(TH), R * np.sin(TH)
+            norm = _spread(W)
+            rgb = cmap(norm(W))[..., :3]
+            if req.lighting:
+                light = LightSource(azdeg=req.light_azim, altdeg=req.light_elev)
+                rgb = light.shade_rgb(rgb, W, blend_mode="soft", vert_exag=0.3)
+                rgb = 1 - (1 - np.clip(rgb, 0, 1)) ** req.light_strength
+            ax.plot_surface(X, Y, W, rstride=1, cstride=1, facecolors=rgb, shade=False, linewidth=0, antialiased=False)
+            ax.set_box_aspect((1, 1, 0.6 * req.height))
+            _dark_panes(ax)
+            ax.set_xlabel("Re z = r cos θ")
+            ax.set_ylabel("Im z = r sin θ")
+            ax.set_zlabel("|f|")
+            _colorbar(fig, ax, plt.cm.ScalarMappable(norm=norm, cmap=cmap), req, "|f|", shrink=0.6, pad=0.08)
+        ax.set_title(title)
+        return _png(fig)
 
 
 def _gamma_colors(req: PlotRequest) -> bool:
@@ -532,7 +572,49 @@ def _colorbar(fig, ax, mappable, req: PlotRequest, label: str, **kw) -> None:
         bar.ax.yaxis.set_major_formatter(_LOG_TICKS)
 
 
+def _dark_panes(ax) -> None:
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.set_pane_color((0.08, 0.08, 0.1, 1))
+        axis._axinfo["grid"]["color"] = (1, 1, 1, 0.15)
+
+
+def _spread(v: np.ndarray) -> Normalize:
+    """Colors over the 2nd to 98th percentile, so a nearly constant radius still shows its ripples."""
+    lo, hi = (float(x) for x in np.percentile(v[np.isfinite(v)], [2, 98]))
+    return Normalize(lo, hi if hi > lo else lo + 1e-9)
+
+
+def render_helix_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
+
+    t, W, title = curve(req, name, formula)
+    cmap = plt.get_cmap(req.colormap)
+    with plt.style.context("dark_background"):
+        fig = plt.figure(figsize=(11, 12))
+        ax = fig.add_subplot(111, projection="3d")
+        ax.view_init(elev=req.elev, azim=req.azim)
+        pts = np.column_stack([W * np.cos(t), W * np.sin(t), t]).reshape(-1, 1, 3)
+        lc = Line3DCollection(np.concatenate([pts[:-1], pts[1:]], axis=1), cmap=cmap, linewidths=1.4)
+        lc.set_norm(_spread(W))
+        lc.set_array(0.5 * (W[:-1] + W[1:]))
+        ax.add_collection3d(lc)
+        reach = max(float(np.max(np.abs(W))), 1e-9) * 1.05
+        ax.set_xlim(-reach, reach)
+        ax.set_ylim(-reach, reach)
+        ax.set_zlim(t[0], t[-1])
+        ax.set_box_aspect((1, 1, 1.6 * req.height))
+        _dark_panes(ax)
+        ax.set_xlabel("x = r cos θ")
+        ax.set_ylabel("y = r sin θ")
+        ax.set_zlabel("θ")
+        _colorbar(fig, ax, lc, req, "r", shrink=0.6, pad=0.08)
+        ax.set_title(title)
+        return _png(fig)
+
+
 def render_curve_png(req: PlotRequest, name: str, formula: dict | None = None) -> bytes:
+    if req.plot_type == "helix":
+        return render_helix_png(req, name, formula)
     t, W, title = curve(req, name, formula)
     cmap = plt.get_cmap(req.colormap)
     with plt.style.context("dark_background"):
@@ -582,12 +664,16 @@ def render_sphere_png(req: PlotRequest, name: str, formula: dict | None = None) 
         fig = plt.figure(figsize=(12, 11))
         ax = fig.add_subplot(111, projection="3d")
         ax.view_init(elev=req.elev, azim=req.azim)
-        lo, hi = float(np.min(R)), float(np.max(R))
-        norm = Normalize(lo, hi if hi > lo else lo + 1)
+        norm = _spread(R)
         rgb = cmap(norm(R))[..., :3]
+        # Shade by the surface's own normals, so the shape reads even where the color is flat.
+        n = np.cross(np.stack([np.gradient(X, axis=1), np.gradient(Y, axis=1), np.gradient(Z, axis=1)], -1),
+                     np.stack([np.gradient(X, axis=0), np.gradient(Y, axis=0), np.gradient(Z, axis=0)], -1))
+        n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-12
+        az, el = np.radians(req.light_azim), np.radians(req.light_elev)
+        lit = np.abs(n @ np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)]))
+        rgb = rgb * (0.35 + 0.65 * lit[..., None])
         if req.lighting:
-            light = LightSource(azdeg=req.light_azim, altdeg=req.light_elev)
-            rgb = light.shade_rgb(rgb, R, blend_mode="soft", vert_exag=0.3)
             rgb = 1 - (1 - np.clip(rgb, 0, 1)) ** req.light_strength
         ax.plot_surface(X, Y, Z, rstride=1, cstride=1, facecolors=rgb, shade=False, linewidth=0, antialiased=False)
         # Equal axes, so a sphere looks round.
@@ -596,6 +682,7 @@ def render_sphere_png(req: PlotRequest, name: str, formula: dict | None = None) 
             mid = (float(np.max(a)) + float(np.min(a))) / 2
             setlim(mid - half, mid + half)
         ax.set_box_aspect((1, 1, 1))
+        _dark_panes(ax)
         ax.set_xlabel("x")
         ax.set_ylabel("y")
         ax.set_zlabel("z")
@@ -610,6 +697,8 @@ def render_png(req: PlotRequest, name: str, formula: dict | None = None) -> byte
         return render_curve_png(req, name, formula)
     if req.plot_type == "polar3d":
         return render_sphere_png(req, name, formula)
+    if req.plot_type == "cpolar":
+        return render_disk_png(req, name, formula)
     X, Y, W, G, title = surface(req, name, formula)
     xlabel, ylabel, zlabel = AXES[req.plot_type]
     cmap = plt.get_cmap(req.colormap)
