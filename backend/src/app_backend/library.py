@@ -133,11 +133,15 @@ class PlotStore:
         with self._lock:
             known = self._registered()
             known = [new if n == old else n for n in known]
-            self._collections_path.write_text(json.dumps({"collections": list(dict.fromkeys(known))}, ensure_ascii=False))
+            self._collections_path.write_text(
+                json.dumps({"collections": list(dict.fromkeys(known))}, ensure_ascii=False)
+            )
             for plot in self.all():
                 if old in plot.collections:
                     names = list(dict.fromkeys(new if n == old else n for n in plot.collections))
-                    (self.root / f"{plot.id}.json").write_text(plot.model_copy(update={"collections": names}).model_dump_json())
+                    (self.root / f"{plot.id}.json").write_text(
+                        plot.model_copy(update={"collections": names}).model_dump_json()
+                    )
         return self.collections()
 
     def delete_collection(self, name: str) -> list[Collection]:
@@ -148,7 +152,9 @@ class PlotStore:
             for plot in self.all():
                 if name in plot.collections:
                     names = [n for n in plot.collections if n != name]
-                    (self.root / f"{plot.id}.json").write_text(plot.model_copy(update={"collections": names}).model_dump_json())
+                    (self.root / f"{plot.id}.json").write_text(
+                        plot.model_copy(update={"collections": names}).model_dump_json()
+                    )
         return self.collections()
 
     def all(self) -> list[Plot]:
@@ -248,3 +254,51 @@ class UserFunctionStore:
             kept = [f for f in functions if f.id != fn_id]
             self._write(kept)
             return len(kept) != len(functions)
+
+
+class MyFormulaIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    latex: str = Field(min_length=1, max_length=4000)
+    plot_type: str = Field(min_length=1, max_length=20)
+    # The region it was made for, so picking it later plots the same view.
+    region: dict[str, float] | None = None
+
+
+class MyFormula(MyFormulaIn):
+    id: str
+    created: str
+
+
+class MyFormulaStore:
+    """`my-formulas.json`: formulas saved from the chat for any plot type, listed in the Library tab."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    def all(self) -> list[MyFormula]:
+        if not self.path.exists():
+            return []
+        return [MyFormula.model_validate(f) for f in json.loads(self.path.read_text()).get("formulas", [])]
+
+    def _write(self, items: list[MyFormula]) -> None:
+        self.path.write_text(
+            json.dumps({"formulas": [f.model_dump() for f in items]}, indent=2, ensure_ascii=False)
+        )
+
+    def add(self, f: MyFormulaIn) -> MyFormula:
+        with self._lock:
+            items = self.all()
+            saved = MyFormula(
+                id=f"m{uuid.uuid4().hex[:8]}", created=datetime.now(UTC).isoformat(), **f.model_dump()
+            )
+            self._write([*items, saved])
+            return saved
+
+    def delete(self, fid: str) -> bool:
+        with self._lock:
+            items = self.all()
+            kept = [f for f in items if f.id != fid]
+            self._write(kept)
+            return len(kept) != len(items)

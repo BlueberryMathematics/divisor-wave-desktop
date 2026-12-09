@@ -18,6 +18,7 @@ import {
   validateLatex,
 } from "@/lib/divisor";
 import { examplesFor } from "@/lib/examples";
+import { type MyFormula, myFormulas, plotPatch } from "@/lib/formula-chat";
 import {
   type Collections,
   collections as collectionsApi,
@@ -214,21 +215,35 @@ function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
   const pick = usePlot((s) => s.pick);
   const setParams = usePlot((s) => s.set);
   const plotType = usePlot((s) => s.params.plot_type);
+  const ready = useBackend((s) => s.status.state === "ready");
   const [q, setQ] = useState("");
+  const [saved, setSaved] = useState<MyFormula[]>([]);
   const listId = useId();
+  useEffect(() => {
+    if (ready) myFormulas.list().then(setSaved, () => {});
+  }, [ready]);
   // Other plot types list their own examples first; the library's functions are terms in z.
   const examples = useMemo(() => examplesFor(plotType ?? "complex"), [plotType]);
+  const mine = useMemo(() => saved.filter((f) => f.plot_type === (plotType ?? "complex")), [saved, plotType]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
+    const my = mine
+      .filter((f) => !needle || `${f.name} ${f.latex}`.toLowerCase().includes(needle))
+      .map((f) => ({ key: `my:${f.id}`, lead: "my", label: f.name, trail: "saved" }));
     const ex = examples
       .filter((e) => !needle || `${e.name} ${e.latex}`.toLowerCase().includes(needle))
       .map((e) => ({ key: `ex:${e.id}`, lead: "ex", label: e.name, trail: "example" }));
     const fns = (functions ?? [])
       .filter((f) => !needle || `${f.id} ${f.name} ${f.term}`.toLowerCase().includes(needle))
       .map((f) => ({ key: f.id, lead: f.id, label: f.name, trail: f.user ? "yours" : undefined }));
-    return [...ex, ...fns];
-  }, [functions, examples, q]);
+    return [...my, ...ex, ...fns];
+  }, [functions, examples, mine, q]);
   const onPick = (id: string) => {
+    const my = id.startsWith("my:") && mine.find((f) => `my:${f.id}` === id);
+    if (my) {
+      setParams(plotPatch(usePlot.getState().params, my.plot_type, my.region));
+      return pick({ source: "custom", custom: my.latex });
+    }
     const ex = id.startsWith("ex:") && examples.find((e) => `ex:${e.id}` === id);
     if (!ex) return pick({ source: "library", library: id });
     setParams(plotTypeInfo(ex.plot_type).region);

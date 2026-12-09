@@ -16,12 +16,16 @@ import {
   Sparkles,
   Star,
   Wrench,
+  X,
 } from "@/components/icons";
+import { ChatWidget } from "@/components/lab/chat-widget";
 import { TexText } from "@/components/lab/lab-bits";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useBackend } from "@/lib/backend";
+import { plotTypeInfo } from "@/lib/divisor";
+import { type ChatContext, contextLabel } from "@/lib/formula-chat";
 import { type LabStatus, lab, type RunEngine } from "@/lib/lab";
 import { type ChatMessage, type ChatTool, useLabChat } from "@/stores/lab-chat";
 
@@ -34,6 +38,17 @@ const IDEAS = [
   { title: "Show the top 5 formulas by score and explain what they share", icon: <Sparkles /> },
 ];
 
+/** Formula-making starters, when the chat was opened from the Plot page. */
+const FORMULA_IDEAS = (c: ChatContext) => [
+  {
+    title: `Suggest 3 formulas that look good as a ${plotTypeInfo(c.plot_type).label.toLowerCase()}`,
+    icon: <Sparkles />,
+  },
+  { title: "Make a divisor-wave version of the formula on the page", icon: <Lightbulb /> },
+  { title: "Something with an infinite series that converges fast", icon: <Star /> },
+  { title: "Plot the formula on the page and say what's interesting about it", icon: <Eye /> },
+];
+
 const ENGINES: { value: RunEngine; label: string }[] = [
   { value: "unsloth", label: "Unsloth" },
   { value: "claude", label: "Claude" },
@@ -42,7 +57,7 @@ const ENGINES: { value: RunEngine; label: string }[] = [
 /** Talk to the lab agent; it can search, show and add formulas and test hypotheses. */
 function ChatPage() {
   const ready = useBackend((s) => s.status.state === "ready");
-  const { engine, setEngine, messages, send, stop, reset } = useLabChat();
+  const { engine, setEngine, messages, send, stop, reset, context, setContext } = useLabChat();
   const [prompt, setPrompt] = useState("");
   const [status, setStatus] = useState<LabStatus | null>(null);
   const busy = messages.some((m) => m.state === "streaming");
@@ -96,16 +111,43 @@ function ChatPage() {
         </Button>
       </header>
 
+      {context && (
+        <div className="flex items-center gap-2 border-b px-6 py-2 text-xs text-ink-muted">
+          <Sparkles className="size-3.5 text-accent" />
+          <span>
+            Making formulas for <span className="text-ink">{contextLabel(context)}</span>
+          </span>
+          <button
+            type="button"
+            aria-label="Stop making formulas for this plot"
+            onClick={() => setContext(null)}
+            className="ml-1 rounded p-0.5 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
       <Thread>
         {engineNote && <Callout tone="warn">{engineNote}</Callout>}
         {messages.length === 0 ? (
-          <ThreadWelcome
-            icon={<MessageSquare />}
-            title="Ask the lab"
-            description="The agent reads and writes the formula database: it can search, show and add formulas, test hypotheses and list the top results."
-          >
-            <Suggestions items={IDEAS} onSelect={submit} />
-          </ThreadWelcome>
+          context ? (
+            <ThreadWelcome
+              icon={<Sparkles />}
+              title="Make a formula"
+              description="Describe what you want. The agent suggests formulas for this plot type, draws each one, and you pick, plot or save them."
+            >
+              <Suggestions items={FORMULA_IDEAS(context)} onSelect={submit} />
+            </ThreadWelcome>
+          ) : (
+            <ThreadWelcome
+              icon={<MessageSquare />}
+              title="Ask the lab"
+              description="The agent reads and writes the formula database: it can search, show and add formulas, test hypotheses and list the top results."
+            >
+              <Suggestions items={IDEAS} onSelect={submit} />
+            </ThreadWelcome>
+          )
         ) : (
           messages.map((m) => <Turn key={m.id} message={m} />)
         )}
@@ -119,7 +161,9 @@ function ChatPage() {
           busy={busy}
           onStop={stop}
           disabled={!ready}
-          placeholder="Ask about formulas, hypotheses or results…"
+          placeholder={
+            context ? "Describe the formula you want…" : "Ask about formulas, hypotheses or results…"
+          }
           maxRows={8}
         />
       </div>
@@ -141,6 +185,8 @@ function Turn({ message: m }: { message: ChatMessage }) {
           p.kind === "text" ? (
             // biome-ignore lint/suspicious/noArrayIndexKey: parts only ever append
             <TexText key={i}>{p.text}</TexText>
+          ) : p.kind === "widget" ? (
+            <ChatWidget key={`w${p.widget.id}`} widget={p.widget} />
           ) : (
             <LabToolCall key={p.tool.id} tool={p.tool} />
           ),
@@ -159,6 +205,7 @@ function toolIcon(name: string): ReactNode {
   if (n.includes("add")) return <Plus />;
   if (n.includes("test")) return <Activity />;
   if (n.includes("top")) return <Star />;
+  if (n.includes("suggest") || n.includes("plot")) return <Sparkles />;
   return <Wrench />;
 }
 

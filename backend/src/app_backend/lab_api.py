@@ -5,13 +5,14 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .lab import dedupe, engines, imports, oeis, origins, store
 from .lab.chat import ChatRequest, chat_events
 from .lab.collections import CollectionError, Collections
 from .lab.config import load
+from .lab.formula_chat import plots_dir
 from .lab.repo import LabRepo
 from .lab.runs import TERMINAL, Run, RunManager, RunRequest
 from .settings import Settings
@@ -351,6 +352,13 @@ def lab_router(settings: Settings, cols: Collections | None = None) -> tuple[API
                 yield f"event: {event}\ndata: {run.model_dump_json()}\n\n"
 
         return StreamingResponse(stream(), media_type="text/event-stream", headers=SSE_HEADERS)
+
+    @r.get("/chat/plots/{pid}")
+    def chat_plot(pid: str) -> FileResponse:
+        path = plots_dir(cfg.data_dir) / f"{pid}.webp"
+        if not pid.isalnum() or not path.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such plot")
+        return FileResponse(path, media_type="image/webp")
 
     @r.post("/chat")
     async def chat(req: ChatRequest) -> StreamingResponse:

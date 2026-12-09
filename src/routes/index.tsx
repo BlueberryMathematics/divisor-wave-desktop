@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   ImageIcon,
+  MessageSquare,
   Minus,
   Play,
   RotateCcw,
@@ -23,8 +24,8 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { CopyButton } from "@/components/ui/copy-button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { IconButton } from "@/components/ui/icon-button";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
 import { Inspector, InspectorSection } from "@/components/ui/inspector";
 import { Progress } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -34,18 +35,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/backend";
-import { inDesktop } from "@/lib/platform";
-import { cn } from "@/lib/utils";
 import {
   activePreset,
   COLORMAPS,
   type Colormap,
+  convertLatex,
   type FunctionInfo,
   fetchFlux,
   fitCoefficients,
-  type IntegerFlux,
   gridPoints,
-  convertLatex,
+  type IntegerFlux,
   MAX_POINTS,
   PLOT_TYPES,
   type PlotParams,
@@ -62,10 +61,14 @@ import {
   VIEW_PRESETS,
   withScale,
 } from "@/lib/divisor";
+import { contextFor } from "@/lib/formula-chat";
 import { fetchGrid, fetchSavedGrid, type Grid } from "@/lib/grid";
+import { inDesktop } from "@/lib/platform";
 import { selection } from "@/lib/plot-source";
 import { expectedSeconds, recordRender, renderProgress } from "@/lib/render-estimate";
-import { usePlot } from "@/stores/plot";
+import { cn } from "@/lib/utils";
+import { useLabChat } from "@/stores/lab-chat";
+import { renderOnOpen, usePlot } from "@/stores/plot";
 
 export const Route = createFileRoute("/")({ component: PlotPage });
 
@@ -251,6 +254,13 @@ function PlotPage() {
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the page can render
+  useEffect(() => {
+    if (!renderOnOpen.pending || !ready) return;
+    renderOnOpen.pending = false;
+    void render();
+  }, [ready]);
+
   // Every GPU render goes to the gallery as a live plot: thumbnail, grid and camera.
   const fileRender = async (drawn: Grid) => {
     const job = pending.current;
@@ -334,6 +344,15 @@ function PlotPage() {
                 <Eye /> Formula
               </Button>
             )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                useLabChat.getState().setContext(contextFor(params, shown.latex));
+                void navigate({ to: "/chat" });
+              }}
+            >
+              <MessageSquare /> Open in chat
+            </Button>
             {gpu && grid && (
               <Button variant="secondary" onClick={saveCurrentView} disabled={saving || !current}>
                 {saving ? <Spinner size="sm" /> : <Download />} Save view
@@ -524,11 +543,15 @@ function PlotPage() {
             />
           )}
           {(info.value === "real2d" || info.value === "polar2d") && (
-            <Switch size="sm" checked={params.swap_axes ?? false} onCheckedChange={(swap_axes) => set({ swap_axes })}>
+            <Switch
+              size="sm"
+              checked={params.swap_axes ?? false}
+              onCheckedChange={(swap_axes) => set({ swap_axes })}
+            >
               {info.value === "polar2d" ? "Draw on real x/y axes" : "Draw on polar axes"}
             </Switch>
           )}
-          {(
+          {
             <Field>
               <FieldLabel>Renderer</FieldLabel>
               <SegmentedControl
@@ -547,7 +570,7 @@ function PlotPage() {
                   : "A PNG rendered by the backend."}
               </p>
             </Field>
-          )}
+          }
         </InspectorSection>
 
         <InspectorSection title="Function">
@@ -577,7 +600,6 @@ function PlotPage() {
             </p>
           </Field>
         </InspectorSection>
-
 
         <InspectorSection title="Region">
           <div className="grid grid-cols-2 gap-2">
@@ -779,7 +801,6 @@ function PlotPage() {
           )}
         </InspectorSection>
 
-
         {isComplex && (
           <InspectorSection title="Green's theorem">
             <Switch size="sm" checked={params.green ?? false} onCheckedChange={(green) => set({ green })}>
@@ -866,8 +887,16 @@ function Conversions({ latex, plotType }: { latex: string; plotType: PlotType })
     let stale = false;
     const id = setTimeout(() => {
       convertLatex(latex, plotType).then(
-        (f) => !stale && (setForms(f), setError(null)),
-        (e) => !stale && (setForms(null), setError(String(e))),
+        (f) => {
+          if (stale) return;
+          setForms(f);
+          setError(null);
+        },
+        (e) => {
+          if (stale) return;
+          setForms(null);
+          setError(String(e));
+        },
       );
     }, 300);
     return () => {
@@ -875,7 +904,8 @@ function Conversions({ latex, plotType }: { latex: string; plotType: PlotType })
       clearTimeout(id);
     };
   }, [latex, plotType]);
-  if (error) return <p className="border-t pt-2 text-xs text-ink-muted">Can't convert this formula: {error}</p>;
+  if (error)
+    return <p className="border-t pt-2 text-xs text-ink-muted">Can't convert this formula: {error}</p>;
   if (!forms) return null;
   return (
     <div className="mt-1 grid gap-2 border-t pt-2 md:grid-cols-2">

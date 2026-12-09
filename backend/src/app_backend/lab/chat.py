@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from . import store, tools
 from .config import LabConfig
 from .engines import Claude, Unsloth, env_with_lab_cli
+from .formula_chat import ChatContext, context_prompt
 from .prompts import SYSTEM
 
 MAX_TOOL_ROUNDS = 10
@@ -30,7 +31,9 @@ $...$ (inline) or $$...$$ (display). Keep answers short."""
 CLAUDE_TOOLS_NOTE = """
 Lab tools are shell commands (each prints JSON): `lab search-formulas "<text>"`, `lab show-formula <id>`,
 `lab top-formulas`, `lab list-hypotheses --status supported`, `lab add-and-test "<latex>" --name ...
---predict ...`, `lab propose-batch "<theme>" --n 6 --workers 4` (Unsloth workers, slow)."""
+--predict ...`, `lab propose-batch "<theme>" --n 6 --workers 4` (Unsloth workers, slow),
+`lab suggest-formulas '<json list>'` and `lab plot-formula "<latex>" --name ...` (the owner sees these as
+cards and plots; quote the JSON in single quotes)."""
 
 
 class ChatMessage(BaseModel):
@@ -42,10 +45,23 @@ class ChatRequest(BaseModel):
     engine: Literal["unsloth", "claude"] = "unsloth"
     messages: list[ChatMessage] = Field(min_length=1, max_length=200)
     session_id: str | None = Field(default=None, max_length=80)
+    # Set when the chat was opened from the Plot page: formula making for that plot type.
+    context: ChatContext | None = None
 
 
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def widget_of(result: str) -> tuple[str, dict | None]:
+    """(what the model sees, the widget for the UI) from a tool's JSON result."""
+    try:
+        data = json.loads(result)
+    except (json.JSONDecodeError, TypeError):
+        return result, None
+    if isinstance(data, dict) and isinstance(data.get("widget"), dict):
+        return json.dumps({"summary": data.get("summary", "")}), data["widget"]
+    return result, None
 
 
 def _db(cfg: LabConfig) -> Path:
@@ -56,7 +72,11 @@ def _db(cfg: LabConfig) -> Path:
 
 async def chat_unsloth(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
     eng, db = Unsloth(cfg), _db(cfg)
-    msgs: list[dict] = [{"role": "system", "content": CHAT_SYSTEM}] + [m.model_dump() for m in req.messages]
+    system = CHAT_SYSTEM + context_prompt(req.context)
+    msgs: list[dict] = [{"role": "system", "content": system}] + [
+        {"role": m.role, "content": m.content} for m in req.messages
+    ]
+    tools.CHAT_CONTEXT.set(req.context.model_dump() if req.context else None)
     schemas = tools.openai_schemas()
     text = ""
     for _ in range(MAX_TOOL_ROUNDS):
@@ -80,6 +100,9 @@ async def chat_unsloth(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
                 tools.call, cfg, db, fn.get("name", ""), fn.get("arguments") or "{}"
             )
             failed = '"error"' in result[:40]
+            result, widget = widget_of(result)
+            if widget:
+                yield sse("widget", {"id": cid, **widget})
             yield sse(
                 "tool",
                 {
@@ -108,7 +131,7 @@ async def chat_claude(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
         "stream-json",
         "--verbose",
         "--append-system-prompt",
-        CHAT_SYSTEM + CLAUDE_TOOLS_NOTE,
+        CHAT_SYSTEM + CLAUDE_TOOLS_NOTE + context_prompt(req.context),
         "--permission-mode",
         "default",
         "--max-turns",
@@ -120,6 +143,8 @@ async def chat_claude(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
     ]
     env = env_with_lab_cli()
     env.update(DIVISOR_LAB_DB=str(db), APP_DATA_DIR=str(cfg.data_dir))
+    if req.context:
+        env["DIVISOR_CHAT_CONTEXT"] = req.context.model_dump_json()
     work = cfg.data_dir / "lab" / "chat"
     work.mkdir(parents=True, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
@@ -160,6 +185,9 @@ async def chat_claude(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
                     content = block.get("content")
                     if isinstance(content, list):
                         content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+                    content, widget = widget_of(str(content).strip())
+                    if widget:
+                        yield sse("widget", {"id": block.get("tool_use_id"), **widget})
                     yield sse(
                         "tool",
                         {

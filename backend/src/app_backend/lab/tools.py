@@ -1,6 +1,7 @@
 """Lab tools, shared by the chat agent (OpenAI tool calls to Unsloth Studio) and by Claude Code
 (the `lab` CLI it may run). One definition, two front doors."""
 
+import contextvars
 import json
 import os
 from pathlib import Path
@@ -61,6 +62,32 @@ def add_and_test(cfg: LabConfig, db: Path, latex: str, name: str = "", idea: str
         with open(rounds, "a", encoding="utf-8") as f:
             f.write(json.dumps({"lead": True, "outcomes": [o]}, default=str) + "\n")
     return o
+
+
+# The plot the chat was opened from. The in-process chat sets it per turn (asyncio.to_thread copies it);
+# the `lab` CLI reads it from DIVISOR_CHAT_CONTEXT.
+CHAT_CONTEXT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("chat_context", default=None)
+
+
+def _chat_context():
+    from .formula_chat import ChatContext
+
+    raw = CHAT_CONTEXT.get()
+    if raw is None and (env := os.environ.get("DIVISOR_CHAT_CONTEXT")):
+        raw = json.loads(env)
+    return ChatContext(**(raw or {}))
+
+
+def suggest_formulas(cfg: LabConfig, db: Path, formulas: str):
+    from .formula_chat import suggest
+
+    return suggest(cfg.data_dir, _chat_context(), formulas)
+
+
+def plot_formula(cfg: LabConfig, db: Path, latex: str, name: str = ""):
+    from .formula_chat import plot
+
+    return plot(cfg.data_dir, _chat_context(), latex, name)
 
 
 def propose_batch(cfg: LabConfig, db: Path, theme: str, n: int = 6, workers: int = 4, focus: str = ""):
@@ -135,6 +162,19 @@ TOOLS = {
             "idea": ("string", "one line"),
             "predict": ("string", "the prediction"),
         },
+        ["latex"],
+    ),
+    "suggest_formulas": (
+        suggest_formulas,
+        "Offer the owner 2 to 4 formulas for the plot type they're working in, as cards they pick from. "
+        "The app parses and draws each one and tells you which failed.",
+        {"formulas": ("string", 'JSON list: [{"latex": "...", "name": "short name", "idea": "one line"}]')},
+        ["formulas"],
+    ),
+    "plot_formula": (
+        plot_formula,
+        "Draw one formula large in the chat, in the plot type and region the owner is working in.",
+        {"latex": ("string", "the formula"), "name": ("string", "short name")},
         ["latex"],
     ),
     "propose_batch": (

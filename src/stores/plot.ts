@@ -22,6 +22,9 @@ interface PlotState {
   setFluxOpen: (open: boolean) => void;
 }
 
+/** Set before navigating to the Plot page to have it render as soon as it can (the chat's "Plot it"). */
+export const renderOnOpen = { pending: false };
+
 const DEFAULT_PICKER: Picker = {
   source: "library",
   library: DEFAULT_PARAMS.function,

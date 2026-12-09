@@ -1,6 +1,7 @@
 import asyncio
 import json
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -50,8 +51,9 @@ def cfg_for(tmp_path, name, remote, writer) -> LabConfig:
 
 
 def wait_idle(manager: RunManager) -> None:
+    # A run is marked done before its last publish; wait for the run thread too, or a pull can beat the push.
     for _ in range(200):
-        if not manager.active():
+        if not manager.active() and not any(t.name.startswith("run-") for t in threading.enumerate()):
             return
         time.sleep(0.1)
 

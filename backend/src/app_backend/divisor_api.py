@@ -22,7 +22,18 @@ from .divisor.render import (
 from .divisor.render_proc import Renderer, RenderStopped
 from .lab.collections import Collections
 from .lab.config import load as load_lab_config
-from .library import Collection, Plot, PlotMeta, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
+from .library import (
+    Collection,
+    MyFormula,
+    MyFormulaIn,
+    MyFormulaStore,
+    Plot,
+    PlotMeta,
+    PlotStore,
+    UserFunction,
+    UserFunctionIn,
+    UserFunctionStore,
+)
 from .settings import Settings
 
 
@@ -64,6 +75,7 @@ class CoefficientsRequest(BaseModel):
 def divisor_router(settings: Settings, cols: Collections | None = None) -> APIRouter:
     plots = PlotStore(settings.data_dir / "plots")
     user_fns = UserFunctionStore(settings.data_dir / "functions.json")
+    my_formulas = MyFormulaStore(settings.data_dir / "my-formulas.json")
     compute.load_user_functions([f.model_dump() for f in user_fns.all()])
     # pyplot keeps global state, so renders take turns.
     render_lock = asyncio.Lock()
@@ -277,6 +289,23 @@ def divisor_router(settings: Settings, cols: Collections | None = None) -> APIRo
     @api.get("/plots")
     def list_plots() -> list[Plot]:
         return plots.all()
+
+    @api.get("/my-formulas")
+    def list_my_formulas() -> list[MyFormula]:
+        return my_formulas.all()
+
+    @api.post("/my-formulas", status_code=status.HTTP_201_CREATED)
+    def add_my_formula(f: MyFormulaIn) -> MyFormula:
+        try:
+            expr.custom_spec(f.latex, f.plot_type)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+        return my_formulas.add(f)
+
+    @api.delete("/my-formulas/{fid}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_my_formula(fid: str) -> None:
+        if not my_formulas.delete(fid):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such formula")
 
     @api.get("/plots/{plot_id}/image")
     def plot_image(plot_id: str, thumb: bool = False) -> FileResponse:

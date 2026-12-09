@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { apiFetch } from "@/lib/backend";
+import type { ChatContext, ChatWidget } from "@/lib/formula-chat";
 import type { RunEngine } from "@/lib/lab";
 import { readSse } from "@/lib/sse";
 
@@ -12,7 +13,10 @@ export interface ChatTool {
   result?: string;
 }
 
-export type ChatPart = { kind: "text"; text: string } | { kind: "tool"; tool: ChatTool };
+export type ChatPart =
+  | { kind: "text"; text: string }
+  | { kind: "tool"; tool: ChatTool }
+  | { kind: "widget"; widget: ChatWidget };
 
 export interface ChatMessage {
   id: string;
@@ -30,6 +34,9 @@ interface Store {
   engine: RunEngine;
   messages: ChatMessage[];
   sessionId: string | null;
+  /** The plot the chat was opened from; sent with every turn so the agent makes formulas for it. */
+  context: ChatContext | null;
+  setContext: (context: ChatContext | null) => void;
   setEngine: (engine: RunEngine) => void;
   send: (text: string) => Promise<void>;
   stop: () => void;
@@ -67,6 +74,10 @@ export function applyChatEvent(msg: ChatMessage, event: string, data: Record<str
       }
       return { ...msg, parts };
     }
+    case "widget": {
+      const widget = data as unknown as ChatWidget;
+      return { ...msg, parts: [...msg.parts, { kind: "widget", widget }] };
+    }
     case "end": {
       const content = typeof data.content === "string" ? data.content : msg.content;
       // Backends that never streamed deltas send the whole answer here.
@@ -89,6 +100,8 @@ export const useLabChat = create<Store>()(
       engine: "claude",
       messages: [],
       sessionId: null,
+      context: null,
+      setContext: (context) => set({ context }),
       setEngine: (engine) => set({ engine }),
       reset: () => {
         get().stop();
@@ -102,7 +115,7 @@ export const useLabChat = create<Store>()(
         }));
       },
       send: async (text) => {
-        const { engine, sessionId, messages } = get();
+        const { engine, sessionId, messages, context } = get();
         const user: ChatMessage = { id: uid(), role: "user", content: text, parts: [], state: "done" };
         const reply: ChatMessage = {
           id: uid(),
@@ -129,6 +142,7 @@ export const useLabChat = create<Store>()(
             body: JSON.stringify({
               engine,
               messages: history,
+              ...(context ? { context } : {}),
               ...(engine === "claude" && sessionId ? { session_id: sessionId } : {}),
             }),
             signal: ctrl.signal,
@@ -158,7 +172,12 @@ export const useLabChat = create<Store>()(
     {
       name: "lab-chat",
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ engine: s.engine, messages: s.messages, sessionId: s.sessionId }),
+      partialize: (s) => ({
+        engine: s.engine,
+        messages: s.messages,
+        sessionId: s.sessionId,
+        context: s.context,
+      }),
       // A turn that was streaming when the page closed won't resume.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<Store>;
