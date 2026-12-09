@@ -1,22 +1,26 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Search } from "@/components/icons";
+import { Plus, RotateCw, Search, Trash2 } from "@/components/icons";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input, Textarea } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
 import { api, useBackend } from "@/lib/backend";
 import {
   type FunctionInfo,
-  plotTypeInfo,
   type PlotType,
+  plotTypeInfo,
   type UserFunction,
   type Validation,
   validateLatex,
 } from "@/lib/divisor";
 import { examplesFor } from "@/lib/examples";
 import {
+  type Collections,
+  collections as collectionsApi,
   fetchLabFormula,
   fetchLabFormulas,
   idQuery,
@@ -255,6 +259,124 @@ function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
   );
 }
 
+const ADD_REPO = "__add";
+
+/** FastAPI errors arrive as `{"detail": "..."}`; show just the sentence. */
+function errorText(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  try {
+    const detail = JSON.parse(msg)?.detail;
+    return typeof detail === "string" ? detail : msg;
+  } catch {
+    return msg;
+  }
+}
+const POLL_MS = 60_000;
+
+/** Which lab repo the Lab list reads. The backend pulls the active one every few minutes. */
+function CollectionBar({
+  state,
+  onChange,
+}: {
+  state: Collections | null;
+  onChange: (c: Collections) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [repo, setRepo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (call: () => Promise<Collections>, done?: () => void) => {
+    setBusy(true);
+    try {
+      onChange(await call());
+      done?.();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!state) return null;
+  const items = state.collections.map((c) => ({ value: c.repo, label: c.repo }));
+  const active = state.collections.find((c) => c.repo === state.active);
+  const add = () =>
+    repo.trim() &&
+    run(
+      () => collectionsApi.add(repo.trim()),
+      () => {
+        setAdding(false);
+        setRepo("");
+      },
+    );
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-1">
+        <Select
+          items={[...items, { value: ADD_REPO, label: "Add a repo…" }]}
+          value={state.active}
+          onValueChange={(v) =>
+            v === ADD_REPO ? setAdding(true) : run(() => collectionsApi.select(String(v)))
+          }
+        >
+          <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Collection" />
+          <SelectContent>
+            {items.map((i) => (
+              <SelectItem key={i.value} value={i.value}>
+                {i.label}
+              </SelectItem>
+            ))}
+            <SelectSeparator />
+            <SelectItem value={ADD_REPO}>Add a repo…</SelectItem>
+          </SelectContent>
+        </Select>
+        <IconButton
+          size="sm"
+          label="Pull the latest"
+          icon={busy ? <Spinner /> : <RotateCw />}
+          disabled={busy}
+          onClick={() => run(collectionsApi.pull)}
+        />
+        {state.active !== state.default && (
+          <IconButton
+            size="sm"
+            label="Remove this collection"
+            icon={<Trash2 />}
+            disabled={busy}
+            onClick={() => run(() => collectionsApi.remove(state.active))}
+          />
+        )}
+      </div>
+      {adding && (
+        <form
+          className="flex items-center gap-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+        >
+          <Input
+            autoFocus
+            value={repo}
+            onChange={(e) => setRepo(e.target.value)}
+            placeholder={`${state.admin_owners[0]}/name`}
+            aria-label="Repo to add"
+            className="h-8 flex-1 text-xs"
+          />
+          <IconButton size="sm" type="submit" label="Add" icon={<Plus />} disabled={busy || !repo.trim()} />
+        </form>
+      )}
+      {active?.error ? (
+        <p className="text-xs text-bad">{active.error}</p>
+      ) : (
+        active?.pulled && (
+          <span className="text-xs text-ink-muted">
+            Pulled {new Date(active.pulled).toLocaleTimeString()}
+          </span>
+        )
+      )}
+    </div>
+  );
+}
+
 function LabList() {
   const ready = useBackend((s) => s.status.state === "ready");
   const picked = usePlot((s) => s.picker.lab);
@@ -271,6 +393,27 @@ function LabList() {
   const listId = useId();
   const loadingRef = useRef(false);
   const origin = origins.join(",");
+  const [cols, setCols] = useState<Collections | null>(null);
+  const active = cols?.active;
+  const pulled = cols?.collections.find((c) => c.repo === active)?.pulled;
+  const repo = cols && active !== cols.default ? active : undefined;
+
+  // Picks up the backend's background pulls, so a push to the collection shows without a click.
+  useEffect(() => {
+    if (!ready) return;
+    let stop = false;
+    const load = () =>
+      collectionsApi.list().then(
+        (c) => !stop && setCols(c),
+        () => {},
+      );
+    void load();
+    const t = setInterval(load, POLL_MS);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [ready]);
 
   const fetchPage = async (offset: number) => {
     if (loadingRef.current) return;
@@ -292,14 +435,14 @@ function LabList() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refetch from the top when a filter changes
   useEffect(() => {
-    if (ready) void fetchPage(0);
-  }, [ready, query, origin]);
+    if (ready && active) void fetchPage(0);
+  }, [ready, query, origin, active, pulled]);
 
   // The text search doesn't look at ids, so "1399" or "#1399" also fetches that formula.
   useEffect(() => {
     const id = idQuery(query);
     setById(null);
-    if (!ready || id === null) return;
+    if (!ready || !active || id === null) return;
     let stale = false;
     fetchLabFormula(id).then(
       (f) => !stale && setById(f),
@@ -308,7 +451,7 @@ function LabList() {
     return () => {
       stale = true;
     };
-  }, [ready, query]);
+  }, [ready, query, active]);
 
   const all = byId ? [byId, ...rows.filter((r) => r.id !== byId.id)] : rows;
   const formulas = new Map(all.map((f) => [String(f.id), f]));
@@ -320,14 +463,19 @@ function LabList() {
   }));
   const onPick = (key: string) => {
     const f = formulas.get(key);
-    if (f) pick({ source: "lab", lab: { id: Number(f.id), name: f.name || f.slug, latex: f.latex } });
+    if (f)
+      pick({
+        source: "lab",
+        lab: { id: Number(f.id), name: f.name || f.slug, latex: f.latex, ...(repo ? { repo } : {}) },
+      });
   };
-  const selected = picked ? String(picked.id) : null;
+  const selected = picked && picked.repo === repo ? String(picked.id) : null;
   const nav = useListNav(list, onPick, selected);
   const preview = formulas.get(nav.active ?? selected ?? "");
 
   return (
     <>
+      <CollectionBar state={cols} onChange={setCols} />
       <SearchField
         value={q}
         onChange={setQ}

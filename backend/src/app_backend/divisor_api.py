@@ -20,6 +20,7 @@ from .divisor.render import (
     surface_bytes,
 )
 from .divisor.render_proc import Renderer, RenderStopped
+from .lab.collections import Collections
 from .lab.config import load as load_lab_config
 from .library import Collection, Plot, PlotMeta, PlotStore, UserFunction, UserFunctionIn, UserFunctionStore
 from .settings import Settings
@@ -60,7 +61,7 @@ class CoefficientsRequest(BaseModel):
     plot_type: PlotType = "complex"
 
 
-def divisor_router(settings: Settings) -> APIRouter:
+def divisor_router(settings: Settings, cols: Collections | None = None) -> APIRouter:
     plots = PlotStore(settings.data_dir / "plots")
     user_fns = UserFunctionStore(settings.data_dir / "functions.json")
     compute.load_user_functions([f.model_dump() for f in user_fns.all()])
@@ -68,7 +69,7 @@ def divisor_router(settings: Settings) -> APIRouter:
     render_lock = asyncio.Lock()
     renderer = Renderer()
     ntl = NumpyToLatex()
-    lab_db = load_lab_config(settings.data_dir).mirror_db
+    cols = cols or Collections(load_lab_config(settings.data_dir))
     api = APIRouter()
 
     def names() -> dict[str, str]:
@@ -92,7 +93,11 @@ def divisor_router(settings: Settings) -> APIRouter:
                 mode, message = expr.classify(expr.angle_vars(req.latex, req.plot_type))
                 if req.plot_type != "complex":
                     # classify speaks in z; the polar and real types name their own variables.
-                    message = "Product term in k, plotted as |∏ term|^(-m)" if mode == "term" else "Expression, plotted as is"
+                    message = (
+                        "Product term in k, plotted as |∏ term|^(-m)"
+                        if mode == "term"
+                        else "Expression, plotted as is"
+                    )
             except ValueError as exc:
                 return Validation(ok=False, message=str(exc))
             return Validation(
@@ -146,7 +151,9 @@ def divisor_router(settings: Settings) -> APIRouter:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such function")
         _reload()
 
-    def resolve(function: str, latex: str | None, plot_type: str = "complex") -> tuple[str, dict | None, str | None]:
+    def resolve(
+        function: str, latex: str | None, plot_type: str = "complex"
+    ) -> tuple[str, dict | None, str | None]:
         """(title, formula spec or None for a library id, latex to record)."""
         if function == "custom":
             if not latex:
@@ -156,8 +163,10 @@ def divisor_router(settings: Settings) -> APIRouter:
             except ValueError as exc:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
         if function.startswith("lab:"):
-            fid = function[4:]
-            row = expr.lab_row(lab_db, int(fid)) if fid.isdigit() else None
+            # lab:<id> is the shared lab; lab:<owner>/<name>#<id> is another collection
+            repo, _, fid = function[4:].rpartition("#")
+            known = not repo or repo in cols.repos
+            row = expr.lab_row(cols.db(repo or cols.default), int(fid)) if known and fid.isdigit() else None
             if row is None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, f"No lab formula {fid}")
             return f"Lab #{fid}: {row['name']}", expr.lab_spec(row), row["latex"]

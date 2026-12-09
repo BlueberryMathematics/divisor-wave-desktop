@@ -31,7 +31,9 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = Settings.from_env(args.token)
-    config = uvicorn.Config(create_app(settings), host=args.host, port=args.port, log_level="info")
+    app = create_app(settings)
+    app.state.collections.start_auto_pull()  # pushes to the active collection show up without a restart
+    config = uvicorn.Config(app, host=args.host, port=args.port, log_level="info")
     server = uvicorn.Server(config)
     if args.exit_on_stdin_eof:
         _exit_on_stdin_eof(server)

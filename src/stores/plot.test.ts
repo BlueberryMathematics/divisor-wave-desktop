@@ -44,6 +44,19 @@ describe("plot picker", () => {
     expect(selection(usePlot.getState().picker)).toBeNull();
   });
 
+  it("sends and reads back a formula from another collection", () => {
+    const wave = { id: 3, name: "Wave", latex: "z", repo: "LeoBorcherding/more-lab" };
+    usePlot.getState().pick({ source: "lab", lab: wave });
+    expect(usePlot.getState().params.function).toBe("lab:LeoBorcherding/more-lab#3");
+    expect(
+      pickerFor(
+        { ...DEFAULT_PARAMS, function: "lab:LeoBorcherding/more-lab#3", latex: "z" },
+        usePlot.getState().picker,
+        "Lab #3: Wave",
+      ).lab,
+    ).toEqual(wave);
+  });
+
   it("rebuilds the picker from a gallery plot", () => {
     usePlot
       .getState()
@@ -94,7 +107,7 @@ describe("lab search helpers", () => {
 
   it("only sends the filters that are set", () => {
     expect(labQuery({ q: "", origin: "mine,paper", limit: 100, offset: 200 })).toBe(
-      "/api/lab/formulas?db=shared&limit=100&offset=200&origin=mine%2Cpaper",
+      "/api/lab/formulas?db=collection&limit=100&offset=200&origin=mine%2Cpaper",
     );
   });
 });

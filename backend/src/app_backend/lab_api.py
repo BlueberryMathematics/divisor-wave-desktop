@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .lab import dedupe, engines, imports, oeis, origins, store
 from .lab.chat import ChatRequest, chat_events
+from .lab.collections import CollectionError, Collections
 from .lab.config import load
 from .lab.repo import LabRepo
 from .lab.runs import TERMINAL, Run, RunManager, RunRequest
@@ -24,6 +25,10 @@ class ConfigPatch(BaseModel):
     unsloth_model: str | None = None
     claude_model: str | None = None
     oeis_authors: list[str] | None = None
+
+
+class CollectionRequest(BaseModel):
+    repo: str = Field(min_length=3, max_length=200)
 
 
 class OeisImport(BaseModel):
@@ -50,7 +55,7 @@ class OeisSearch(BaseModel):
     start: int = Field(default=0, ge=0)
 
 
-def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
+def lab_router(settings: Settings, cols: Collections | None = None) -> tuple[APIRouter, RunManager]:
     cfg = load(settings.data_dir)
     repo = LabRepo(cfg)
     runs = RunManager(cfg, repo)
@@ -61,8 +66,48 @@ def lab_router(settings: Settings) -> tuple[APIRouter, RunManager]:
         if not cfg.writer:
             store.import_sql(repo.path / "lab.sql", cfg.mirror_db)
 
+    cols = cols or Collections(cfg)
+    cols.sync_default = sync
+
     def pick_db(which: str) -> Path:
+        if which == "collection":
+            return cols.db()
         return cfg.scratch_db if which == "scratch" else cfg.mirror_db
+
+    def col_call(fn, *args) -> dict:
+        try:
+            fn(*args)
+        except CollectionError as ex:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(ex)) from ex
+        return cols.status()
+
+    @r.get("/collections")
+    def list_collections() -> dict:
+        if cols.active not in cols.pulled and not cols.db().exists():
+            cols.pull()
+        return cols.status()
+
+    @r.post("/collections")
+    def add_collection(req: CollectionRequest) -> dict:
+        return col_call(cols.add, req.repo)
+
+    @r.put("/collections/active")
+    def select_collection(req: CollectionRequest) -> dict:
+        def pick(repo: str) -> None:
+            cols.select(repo)
+            if not cols.db().exists():
+                cols.pull()
+
+        return col_call(pick, req.repo)
+
+    @r.post("/collections/pull")
+    def pull_collection() -> dict:
+        cols.pull()
+        return cols.status()
+
+    @r.delete("/collections/{owner}/{name}")
+    def remove_collection(owner: str, name: str) -> dict:
+        return col_call(cols.remove, f"{owner}/{name}")
 
     def machines() -> list[dict]:
         out = []

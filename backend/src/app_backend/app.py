@@ -10,6 +10,8 @@ from .auth import require_token
 from .divisor_api import divisor_router
 from .identities_api import identities_router
 from .jobs import Job, JobManager, JobRequest
+from .lab.collections import Collections
+from .lab.config import load as load_lab_config
 from .lab_api import lab_router
 from .papers_api import papers_router
 from .prototype import PrototypeRunner, Run, RunRequest, Status
@@ -107,8 +109,10 @@ def create_app(settings: Settings) -> FastAPI:
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
         )
 
-    api.include_router(divisor_router(settings))
-    lab, _lab_runs = lab_router(settings)
+    collections = Collections(load_lab_config(settings.data_dir))
+    app.state.collections = collections
+    api.include_router(divisor_router(settings, collections))
+    lab, _lab_runs = lab_router(settings, collections)
     api.include_router(lab)
     api.include_router(papers_router(settings))
     api.include_router(transpile_router())
