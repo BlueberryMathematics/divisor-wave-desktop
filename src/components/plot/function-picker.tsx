@@ -1,4 +1,13 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Plus, RotateCw, Search, Trash2 } from "@/components/icons";
 import { Tex } from "@/components/tex";
 import { Button } from "@/components/ui/button";
@@ -79,6 +88,7 @@ interface Row {
   label: ReactNode;
   lead?: ReactNode;
   trail?: ReactNode;
+  onDelete?: () => void;
 }
 
 function useListNav(rows: Row[], onPick: (key: string) => void, selected: string | null) {
@@ -165,6 +175,20 @@ function PickList({
             {r.lead && <span className="w-9 shrink-0 font-mono text-[11px] text-ink-muted">{r.lead}</span>}
             <span className="min-w-0 flex-1 truncate">{r.label}</span>
             {r.trail && <span className="shrink-0 tabular-nums text-ink-muted">{r.trail}</span>}
+            {r.onDelete && (
+              <button
+                type="button"
+                aria-label={`Delete ${typeof r.label === "string" ? r.label : "this formula"}`}
+                title="Delete"
+                className="-my-0.5 shrink-0 rounded p-0.5 text-ink-muted hover:bg-bad/12 hover:text-bad"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  r.onDelete?.();
+                }}
+              >
+                <Trash2 className="size-3" />
+              </button>
+            )}
           </div>
         ))
       )}
@@ -222,6 +246,26 @@ function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
   useEffect(() => {
     if (ready) myFormulas.list().then(setSaved, () => {});
   }, [ready]);
+  const remove = useCallback(async (f: MyFormula) => {
+    try {
+      await myFormulas.remove(f.id);
+      setSaved((all) => all.filter((x) => x.id !== f.id));
+      toast.success(`Deleted "${f.name}"`, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            const { id: _, created: __, ...back } = f;
+            myFormulas.add(back).then(
+              (again) => setSaved((all) => [...all, again]),
+              () => {},
+            );
+          },
+        },
+      });
+    } catch (e) {
+      toast.error("Couldn't delete it", { description: String(e) });
+    }
+  }, []);
   // Other plot types list their own examples first; the library's functions are terms in z.
   const examples = useMemo(() => examplesFor(plotType ?? "complex"), [plotType]);
   const mine = useMemo(() => saved.filter((f) => f.plot_type === (plotType ?? "complex")), [saved, plotType]);
@@ -229,7 +273,13 @@ function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
     const needle = q.trim().toLowerCase();
     const my = mine
       .filter((f) => !needle || `${f.name} ${f.latex}`.toLowerCase().includes(needle))
-      .map((f) => ({ key: `my:${f.id}`, lead: "my", label: f.name, trail: "saved" }));
+      .map((f) => ({
+        key: `my:${f.id}`,
+        lead: "my",
+        label: f.name,
+        trail: "saved",
+        onDelete: () => remove(f),
+      }));
     const ex = examples
       .filter((e) => !needle || `${e.name} ${e.latex}`.toLowerCase().includes(needle))
       .map((e) => ({ key: `ex:${e.id}`, lead: "ex", label: e.name, trail: "example" }));
@@ -237,7 +287,7 @@ function LibraryList({ functions }: { functions: FunctionInfo[] | null }) {
       .filter((f) => !needle || `${f.id} ${f.name} ${f.term}`.toLowerCase().includes(needle))
       .map((f) => ({ key: f.id, lead: f.id, label: f.name, trail: f.user ? "yours" : undefined }));
     return [...my, ...ex, ...fns];
-  }, [functions, examples, mine, q]);
+  }, [functions, examples, mine, q, remove]);
   const onPick = (id: string) => {
     const my = id.startsWith("my:") && mine.find((f) => `my:${f.id}` === id);
     if (my) {
