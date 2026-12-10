@@ -45,7 +45,10 @@ function Choice({ item, widget, large }: { item: FormulaChoice; widget: Widget; 
 
   const plotIt = () => {
     const { params, set, pick } = usePlot.getState();
-    set(plotPatch(params, widget.plot_type, widget.region));
+    set({
+      ...plotPatch(params, widget.plot_type, widget.region),
+      ...(item.scale === "soft" && { scale: "soft" }),
+    });
     pick({ source: "custom", custom: item.latex });
     renderOnOpen.pending = true;
     void navigate({ to: "/" });
@@ -93,7 +96,7 @@ function Choice({ item, widget, large }: { item: FormulaChoice; widget: Widget; 
         <Tex className="text-[11px]">{item.latex}</Tex>
       </div>
       {item.ok && (
-        <div className="mt-auto flex gap-1.5">
+        <div className="mt-auto flex flex-wrap gap-1.5 [&>*]:min-w-0 [&>*]:flex-1">
           <Button size="sm" onClick={plotIt}>
             <Play /> Plot it
           </Button>

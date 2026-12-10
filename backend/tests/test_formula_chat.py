@@ -143,3 +143,31 @@ def test_my_formulas_api_and_chat_plot_route(tmp_path):
         img = c.get(f"/api/lab/chat/plots/{pid}", headers=AUTH)
         assert img.status_code == 200 and img.headers["content-type"] == "image/webp"
         assert c.get("/api/lab/chat/plots/..%2Fx", headers=AUTH).status_code == 404
+
+
+def test_parse_command_reads_a_claude_lab_call():
+    from app_backend.lab.cli import parse_command
+
+    assert parse_command("""lab suggest-formulas '[{"latex": "\\\\theta"}]'""") == (
+        "suggest_formulas",
+        {"formulas": '[{"latex": "\\\\theta"}]'},
+    )
+    assert parse_command('lab plot-formula "\\cos(4\\theta)" --name Rose') == (
+        "plot_formula",
+        {"latex": "\\cos(4\\theta)", "name": "Rose"},
+    )
+    assert parse_command("ls -la") is None
+    assert parse_command("lab no-such-tool") is None
+    assert parse_command("lab 'unclosed") is None
+
+
+def test_poles_draw_on_the_soft_scale_and_bounded_products_do_not(tmp_path):
+    spring = formula_chat.ChatContext(plot_type="helix")
+    poles = "\\left|\\prod_{k=2}^{\\lfloor\\theta\\rfloor}\\sin(\\frac{\\pi\\theta}{k})\\right|^{-m}"
+    bounded = "1+\\left|\\prod_{k=2}^{\\lfloor\\theta\\rfloor}\\cos(\\frac{\\pi\\theta}{2^{k}})\\right|"
+    assert formula_chat.scale_for(spring, poles) == "soft"
+    assert formula_chat.scale_for(spring, bounded) == "auto"
+    assert formula_chat.scale_for(spring, "2+\\cos(5\\theta)") == "auto"
+    assert formula_chat.scale_for(formula_chat.ChatContext(plot_type="complex"), poles) == "auto"
+    items = formula_chat.suggest(tmp_path, spring, [{"latex": poles}, {"latex": bounded}])["widget"]["items"]
+    assert [(i["ok"], i["scale"]) for i in items] == [(True, "soft"), (True, "auto")]

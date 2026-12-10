@@ -22,6 +22,8 @@ export interface FormulaChoice {
   error: string | null;
   /** A chat plot id, served by `GET /api/lab/chat/plots/<id>`. */
   image: string | null;
+  /** The scale the card was drawn with; "soft" for products off the complex plane. */
+  scale?: "auto" | "soft";
 }
 
 /** A `widget` stream event: what a formula tool shows instead of text. */

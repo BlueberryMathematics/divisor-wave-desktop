@@ -24,8 +24,8 @@ TERM_DEFAULTS = (0.0125, 0.054)
 _FREE_K = re.compile(r"(?<![\\A-Za-z])k(?![A-Za-z])")
 
 # Polar plots write their angles as θ and φ; the parsers only know z, x and y. r = f(θ) evaluates with
-# z = x = θ, and r = f(θ, φ) with x = θ, y = φ, so θ maps to z or x and φ to y. (mathlab would read \phi
-# as the golden ratio.)
+# z = x = θ, and r = f(θ, φ) with x = θ, y = φ, so θ maps to x (real, so \lfloor\theta\rfloor works) and
+# φ to y. (mathlab would read \phi as the golden ratio.)
 _THETA = re.compile(r"\\(?:var)?theta(?![A-Za-z])|θ|ϑ")
 _PHI = re.compile(r"\\(?:var)?phi(?![A-Za-z])|φ|ϕ")
 
@@ -33,7 +33,7 @@ _PHI = re.compile(r"\\(?:var)?phi(?![A-Za-z])|φ|ϕ")
 def angle_vars(latex: str, plot_type: str = "complex") -> str:
     """`latex` with θ and φ rewritten to the variables a polar plot evaluates them as."""
     if plot_type in ("polar2d", "helix"):
-        return _THETA.sub(" z ", latex)
+        return _THETA.sub(" x ", latex)
     if plot_type == "polar3d":
         return _PHI.sub(" y ", _THETA.sub(" x ", latex))
     return latex

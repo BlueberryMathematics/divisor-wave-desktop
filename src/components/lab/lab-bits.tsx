@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Tex } from "@/components/tex";
 import { Badge } from "@/components/ui/badge";
 import { splitTex, toneOf } from "@/lib/lab";
@@ -20,6 +20,30 @@ export function StatusBadge({
   );
 }
 
+const INLINE = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g;
+
+/** The bits of markdown chat models write: **bold**, *italic*, `code`, and "- " bullets. */
+export function inlineMarkdown(text: string): ReactNode[] {
+  const src = text.replace(/^([ \t]*)[-*] (?=\S)/gm, "$1• ");
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (let m = INLINE.exec(src); m; m = INLINE.exec(src)) {
+    if (m.index > last) out.push(src.slice(last, m.index));
+    const k = out.length;
+    if (m[1] !== undefined) out.push(<strong key={k}>{m[1]}</strong>);
+    else if (m[2] !== undefined)
+      out.push(
+        <code key={k} className="rounded bg-surface-sunken px-1 font-mono text-[0.9em]">
+          {m[2]}
+        </code>,
+      );
+    else out.push(<em key={k}>{m[3]}</em>);
+    last = m.index + m[0].length;
+  }
+  if (last < src.length) out.push(src.slice(last));
+  return out;
+}
+
 /** Prose with `$...$` and `$$...$$` rendered by KaTeX; paragraphs split on blank lines. */
 export function TexText({ children, className }: { children: string; className?: string }) {
   const paragraphs = children.split(/\n{2,}/);
@@ -31,7 +55,7 @@ export function TexText({ children, className }: { children: string; className?:
           {splitTex(para).map((part, j) =>
             part.kind === "text" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: derived from the text, stable per render
-              <Fragment key={j}>{part.text}</Fragment>
+              <Fragment key={j}>{inlineMarkdown(part.text)}</Fragment>
             ) : (
               // biome-ignore lint/suspicious/noArrayIndexKey: as above
               <Tex key={j} block={part.block}>

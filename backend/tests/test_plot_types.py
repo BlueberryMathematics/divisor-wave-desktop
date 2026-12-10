@@ -79,9 +79,19 @@ def test_polar_surface_reads_theta_and_phi():
 
 def test_angle_names_only_rewrite_in_polar_plots():
     assert expr.angle_vars(r"\theta + \phi", "complex") == r"\theta + \phi"
-    assert expr.angle_vars(r"\cos(\theta)", "polar2d").split() == [r"\cos(", "z", ")"]
+    assert expr.angle_vars(r"\cos(\theta)", "polar2d").split() == [r"\cos(", "x", ")"]
     assert expr.angle_vars(r"\theta\varphi", "polar3d").split() == ["x", "y"]
     assert expr.angle_vars(r"\thetax", "polar2d") == r"\thetax"  # not a bare \theta
+
+
+def test_floor_of_theta_draws_on_a_spring():
+    # θ maps to the real x, so \lfloor\theta\rfloor works (on the complex z, floor raised a TypeError)
+    from app_backend.divisor.render import curve
+
+    latex = r"1+\left|\prod_{k=2}^{\lfloor\theta\rfloor}\sin(\frac{\pi\theta}{k})\right|"
+    req = PlotRequest(function="custom", plot_type="helix", xmin=2, xmax=12, resolution=0.05)
+    _, W, _ = curve(req, "f", expr.custom_spec(latex, "helix"))
+    assert W.size > 100
 
 
 def test_curve_resolution_only_counts_one_axis():

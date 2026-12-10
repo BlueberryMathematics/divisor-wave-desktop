@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from . import store, tools
+from .cli import parse_command
 from .config import LabConfig
 from .engines import Claude, Unsloth, env_with_lab_cli
 from .formula_chat import ChatContext, context_prompt
@@ -171,15 +172,13 @@ async def chat_claude(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
                     text += chunk
                     yield sse("delta", {"text": chunk})
                 elif block.get("type") == "tool_use":
-                    names[block["id"]] = block.get("name")
+                    name, args = block.get("name"), block.get("input")
+                    if isinstance(args, dict) and (lab := parse_command(str(args.get("command", "")))):
+                        name, args = lab
+                    names[block["id"]] = name
                     yield sse(
                         "tool",
-                        {
-                            "id": block["id"],
-                            "name": "lab" if "lab " in str(block.get("input")) else block.get("name"),
-                            "args": json.dumps(block.get("input")),
-                            "status": "running",
-                        },
+                        {"id": block["id"], "name": name, "args": json.dumps(args), "status": "running"},
                     )
                 elif block.get("type") == "tool_result":
                     content = block.get("content")
@@ -192,7 +191,7 @@ async def chat_claude(cfg: LabConfig, req: ChatRequest) -> AsyncIterator[str]:
                         "tool",
                         {
                             "id": block.get("tool_use_id"),
-                            "name": "lab",
+                            "name": names.get(block.get("tool_use_id")) or "lab",
                             "status": "error" if block.get("is_error") else "done",
                             "result": str(content)[:4000],
                         },

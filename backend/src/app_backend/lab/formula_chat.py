@@ -83,7 +83,8 @@ def context_prompt(ctx: ChatContext | None) -> str:
     lines.append(
         "When you have formulas to offer, call suggest_formulas with 2 to 4 of them; the app checks and "
         "draws each, and the owner picks one. Call plot_formula to show one large. The cards already show "
-        "each formula, name and idea, so afterwards say one short line at most; don't list them again."
+        "each formula, its name and its idea, so after the call write one short sentence at most "
+        "(for example which one you'd try first). Never list, number or describe the formulas again in text."
     )
     return "\n".join(lines)
 
@@ -100,7 +101,33 @@ def plots_dir(data_dir: Path) -> Path:
     return data_dir / "lab" / "chat-plots"
 
 
-def _request(ctx: ChatContext, latex: str, points: int):
+def scale_for(ctx: ChatContext, latex: str) -> str:
+    """ "soft" when poles dwarf the rest (a product's |∏|^-m on a curve becomes a few stray spikes on a
+    raw scale; the soft cap W/(1+W) keeps the shape and shows the zeros as dips), else "auto"."""
+    if ctx.plot_type in ("complex", "cpolar"):
+        return "auto"  # these normalize
+    import numpy as np
+
+    from ..divisor.render import _eval, norm_flag
+
+    r = _region(ctx)
+    if ctx.plot_type in CURVE_TYPES:
+        X, Y = np.linspace(r["xmin"], r["xmax"], 2000)[None, :], np.zeros((1, 2000))
+    else:
+        X, Y = np.meshgrid(np.linspace(r["xmin"], r["xmax"], 60), np.linspace(r["ymin"], r["ymax"], 60))
+    req = _request(ctx, latex, 100, "auto")
+    try:
+        W = np.abs(_eval(req, expr.custom_spec(latex, ctx.plot_type), X, Y, norm_flag(req)))
+    except Exception:  # noqa: BLE001 - the draw reports the error
+        return "auto"
+    W = W[np.isfinite(W)]
+    if W.size < 10:
+        return "soft"
+    typical = float(np.median(W)) or float(np.percentile(W, 75)) or 1e-12
+    return "soft" if float(np.percentile(W, 99)) / typical > 1e3 else "auto"
+
+
+def _request(ctx: ChatContext, latex: str, points: int, scale: str):
     from ..divisor.render import PlotRequest
 
     r = _region(ctx)
@@ -111,24 +138,24 @@ def _request(ctx: ChatContext, latex: str, points: int):
         step = span / (points * 4)
     else:
         step = math.sqrt(span * (r["ymax"] - r["ymin"]) / points)
-    complex_like = ctx.plot_type in ("complex", "cpolar")
     return PlotRequest(
         function="custom",
         latex=latex,
         plot_type=ctx.plot_type,  # type: ignore[arg-type]
         resolution=round(max(step, 1e-4), 5),
-        normalize=complex_like,
+        normalize=ctx.plot_type in ("complex", "cpolar"),
+        scale=scale,  # type: ignore[arg-type]
         **r,
     )
 
 
-def _draw(data_dir: Path, ctx: ChatContext, latex: str, name: str, px: int, points: int) -> str:
+def _draw(data_dir: Path, ctx: ChatContext, latex: str, name: str, px: int, points: int, scale: str) -> str:
     from PIL import Image
 
     from ..divisor.render import render_png
 
     spec = expr.custom_spec(latex, ctx.plot_type)
-    req = _request(ctx, latex, points)
+    req = _request(ctx, latex, points, scale)
     with _RENDER:
         png = render_png(req, name or "Formula", spec)
     out = plots_dir(data_dir)
@@ -165,9 +192,9 @@ def strip_lhs(latex: str) -> str:
 def suggest(data_dir: Path, ctx: ChatContext, formulas) -> dict:
     items = []
     for f in _formulas(formulas):
-        item = {**f, "ok": True, "error": None, "image": None}
+        item = {**f, "ok": True, "error": None, "image": None, "scale": scale_for(ctx, f["latex"])}
         try:
-            item["image"] = _draw(data_dir, ctx, f["latex"], f["name"], THUMB_PX, 6000)
+            item["image"] = _draw(data_dir, ctx, f["latex"], f["name"], THUMB_PX, 6000, item["scale"])
         except Exception as ex:  # noqa: BLE001
             item.update(ok=False, error=str(ex)[:300])
         items.append(item)
@@ -184,13 +211,24 @@ def suggest(data_dir: Path, ctx: ChatContext, formulas) -> dict:
 
 def plot(data_dir: Path, ctx: ChatContext, latex: str, name: str = "") -> dict:
     latex = strip_lhs(latex)
-    image = _draw(data_dir, ctx, latex, name, FULL_PX, 40000)
+    scale = scale_for(ctx, latex)
+    image = _draw(data_dir, ctx, latex, name, FULL_PX, 40000, scale)
     return {
         "summary": f"Plotted {name or latex[:40]} for the owner.",
         "widget": {
             "kind": "plot",
             "plot_type": ctx.plot_type,
             "region": _region(ctx),
-            "items": [{"latex": latex, "name": name, "idea": "", "ok": True, "error": None, "image": image}],
+            "items": [
+                {
+                    "latex": latex,
+                    "name": name,
+                    "idea": "",
+                    "ok": True,
+                    "error": None,
+                    "image": image,
+                    "scale": scale,
+                }
+            ],
         },
     }

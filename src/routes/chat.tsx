@@ -210,8 +210,26 @@ function toolIcon(name: string): ReactNode {
 }
 
 /** One short line from the call's arguments: the query, the formula id, the statement. */
-function argSummary(args: unknown): string | undefined {
+function argSummary(name: string, raw: unknown): string | undefined {
+  let args = raw;
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {}
+  }
   if (args == null) return undefined;
+  if (name === "suggest_formulas") {
+    try {
+      const fs = (args as { formulas: unknown }).formulas;
+      const list: { name?: string }[] = typeof fs === "string" ? JSON.parse(fs) : (fs as never);
+      const names = list.map((f) => f?.name).filter(Boolean);
+      return names.length ? names.join(", ") : `${list.length} formulas`;
+    } catch {}
+  }
+  if (name === "plot_formula") {
+    const a = args as { name?: string; latex?: string };
+    return (a.name || a.latex || "").slice(0, 80) || undefined;
+  }
   if (typeof args !== "object") return String(args).slice(0, 80);
   const first = Object.values(args as Record<string, unknown>).find(
     (v) => typeof v === "string" || typeof v === "number",
@@ -223,7 +241,7 @@ function LabToolCall({ tool }: { tool: ChatTool }) {
   return (
     <ToolCall
       name={tool.name}
-      title={argSummary(tool.args)}
+      title={argSummary(tool.name, tool.args)}
       icon={toolIcon(tool.name)}
       status={tool.status}
       input={tool.args}
